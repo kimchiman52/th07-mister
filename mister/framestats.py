@@ -2,7 +2,10 @@
 """mister/framestats.py LOG [FROM_FRAME]: the frame numbers of a run with TH07_FRAMELOG=1 (lines "th07 frame N work-ms
 bomb present-ms" on stderr): work per frame in ms (calc + draw + present: mean, p95, max), frames over a 60 Hz frame
 (16.7 ms), the frame rate (presents over the time they took), bomb frames apart, and the worst 5 s stretch (the
-fewest presents in any 5 s, as fps). FROM_FRAME skips the frames before it (the title and menus)."""
+fewest presents in any 5 s, as fps). FROM_FRAME skips the frames before it (the title and menus). SKIP=N,N,... (in
+the environment): frames whose TH07_SHOT picture capture is not to count (its time beyond one 60 Hz frame is taken out
+of the frame rate and the worst 5 s; the capture is made before the frame is shown, outside its work)."""
+import os
 import sys
 
 rows = []
@@ -13,6 +16,14 @@ for line in open(sys.argv[1], errors="replace"):
             rows.append((int(p[2]), float(p[3]), p[4] == "1", float(p[5])))
 skip = int(sys.argv[2]) if len(sys.argv) > 2 else 0
 rows = [r for r in rows if r[0] >= skip]
+shots = {int(n) for n in os.environ.get("SKIP", "").split(",") if n}
+removed = 0.0
+fixed = []
+for i, r in enumerate(rows):
+    if i and r[0] in shots:
+        removed += max(0.0, r[3] - rows[i - 1][3] - 1000.0 / 60.0)
+    fixed.append((r[0], r[1], r[2], r[3] - removed))
+rows = fixed
 if len(rows) < 2:
     print("no frames")
     sys.exit(1)
