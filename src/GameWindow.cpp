@@ -4,7 +4,11 @@
 #include <SDL2/SDL_video.h>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <filesystem>
+#include <vector>
+#include <algorithm>
 
 #include "AnmManager.hpp"
 #include "Chain.hpp"
@@ -15,7 +19,11 @@
 #include "SoundPlayer.hpp"
 #include "Stage.hpp"
 #include "Supervisor.hpp"
+#include "Player.hpp"
+#ifdef TH07_GLES
 #include "graphics/Gles.hpp"
+#endif
+#include "graphics/Gl1.hpp"
 #include "graphics/ZunGraphics.hpp"
 
 GameWindow g_GameWindow;
@@ -23,18 +31,161 @@ i32 g_FrameCount;
 f64 g_LastFrameTime;
 u64 g_LastPerfCounter;
 
-static GfxInit g_RenderingBackends[] = {
-    GlesGraphics::Init,
+// mister: Gl1Graphics (fixed-function GL, for Pinedra on the MiSTer) beside upstream's GlesGraphics (built only with
+//   TH07_GLES: the MiSTer build has no GLES). TH07_RENDERER=gles|gl1 starts with that one only; default: the first
+//   that starts (GLES on the PC)
+static const struct
+{
+    const char *name;
+    GfxInit init;
+} g_RenderingBackends[] = {
+#ifdef TH07_GLES
+    {"gles", GlesGraphics::Init},
+#endif
+    {"gl1", Gl1Graphics::Init},
 };
+
+static bool RendererWanted(const char *name)
+{
+    const char *only = std::getenv("TH07_RENDERER");
+    return only == nullptr || std::strcmp(only, name) == 0;
+}
+
+// mister: TH07_FRAMESTATS=N (a test hook): every N presented frames, one line on stderr with the frame rate and where
+//   the game thread's time went, in ms per frame: calc (the calc chain and sounds), draw (the draw chain and its
+//   vertex flush: the GL calls), present (the swap: waits when the driver is behind or vsync is on), and the frames
+//   whose work (calc + draw + present) took longer than a 60 Hz frame. Wall: the time between presents.
+//   TH07_FRAMELOG=1 adds one line per frame: "th07 frame N work-ms bomb present-time-ms" (for percentiles and the
+//   worst stretch).
+static u32 s_StatsEvery = 0xFFFFFFFF;
+static bool s_FrameLog;
+static u64 s_StatsCalc, s_StatsDraw, s_StatsPresent, s_StatsWorkMax, s_StatsFrameWork, s_StatsWallStart;
+static u32 s_StatsFrames, s_StatsSlow, s_FrameNumber;
+static u64 s_BombWork, s_BombMax, s_BombCalc, s_BombDraw;
+static u32 s_BombFrames, s_BombSlow;
+static u64 s_FrameCalc, s_FrameDraw;
+static u64 StatsNow()
+{
+    return SDL_GetPerformanceCounter();
+}
+static double StatsMs(u64 t)
+{
+    return t * 1000.0 / (double)SDL_GetPerformanceFrequency();
+}
+static void StatsPresented(u64 presentTime)
+{
+    s_StatsPresent += presentTime;
+    s_StatsFrameWork += presentTime;
+    s_FrameNumber++;
+    const bool bombing = g_Player.bombInfo.isInUse;
+    if (s_FrameLog)
+    {
+        std::fprintf(stderr, "th07 frame %u %.3f %d %.3f\n", s_FrameNumber, StatsMs(s_StatsFrameWork), bombing ? 1 : 0,
+                     StatsMs(StatsNow()));
+    }
+    if (bombing)
+    {
+        // frames with a bomb going, apart as well (also counted in the totals)
+        s_BombFrames++;
+        s_BombWork += s_StatsFrameWork;
+        s_BombCalc += s_FrameCalc;
+        s_BombDraw += s_FrameDraw;
+        s_BombMax = std::max(s_BombMax, s_StatsFrameWork);
+        s_BombSlow += StatsMs(s_StatsFrameWork) > 1000.0 / 60.0;
+    }
+    s_FrameCalc = s_FrameDraw = 0;
+    if (s_StatsFrameWork > s_StatsWorkMax)
+    {
+        s_StatsWorkMax = s_StatsFrameWork;
+    }
+    if (StatsMs(s_StatsFrameWork) > 1000.0 / 60.0)
+    {
+        s_StatsSlow++;
+    }
+    s_StatsFrameWork = 0;
+    if (++s_StatsFrames < s_StatsEvery)
+    {
+        return;
+    }
+    const u64 now = StatsNow();
+    const double n = s_StatsFrames, wall = StatsMs(now - s_StatsWallStart);
+    std::fprintf(stderr,
+                 "th07 stats %u frames: %.2f fps, wall %.2f ms/frame, work %.2f ms/frame (calc %.2f, draw %.2f, "
+                 "present %.2f), max %.2f, %u over 16.7, sound gaps %u\n",
+                 s_StatsFrames, n * 1000.0 / wall, wall / n, StatsMs(s_StatsCalc + s_StatsDraw + s_StatsPresent) / n,
+                 StatsMs(s_StatsCalc) / n, StatsMs(s_StatsDraw) / n, StatsMs(s_StatsPresent) / n,
+                 StatsMs(s_StatsWorkMax), s_StatsSlow, g_AudioUnderruns.exchange(0));
+    std::fprintf(stderr, "th07 stats gl per frame: %.1f draws, %.0f vertices, %.1f binds, %.2f uploads (%.0f pixels)\n",
+                 g_GlCounts.draws / n, g_GlCounts.vertices / n, g_GlCounts.binds / n, g_GlCounts.uploads / n,
+                 g_GlCounts.uploadPixels / n);
+    g_GlCounts = GlCounts();
+    if (s_BombFrames)
+    {
+        std::fprintf(stderr,
+                     "th07 stats bomb frames %u of them: work %.2f ms/frame (calc %.2f, draw %.2f), max %.2f, %u over "
+                     "16.7\n",
+                     s_BombFrames, StatsMs(s_BombWork) / s_BombFrames, StatsMs(s_BombCalc) / s_BombFrames,
+                     StatsMs(s_BombDraw) / s_BombFrames, StatsMs(s_BombMax), s_BombSlow);
+    }
+    s_BombWork = s_BombMax = s_BombCalc = s_BombDraw = 0;
+    s_BombFrames = s_BombSlow = 0;
+    s_StatsCalc = s_StatsDraw = s_StatsPresent = s_StatsWorkMax = 0;
+    s_StatsFrames = s_StatsSlow = 0;
+    s_StatsWallStart = now;
+}
+
+// mister: TH07_SHOT=N[,N...] (a test hook): after frame N (counted at each present) the back buffer is saved as
+//   TH07_SHOT_DIR/shot-N.bmp (TH07_SHOT_DIR default: the game folder), before the swap
+static u32 s_PresentCount;
+
+static void ShotIfAsked()
+{
+    static const char *list = std::getenv("TH07_SHOT");
+    if (list == NULL)
+    {
+        return;
+    }
+    s_PresentCount++;
+    for (const char *p = list; *p != '\0';)
+    {
+        char *end;
+        unsigned long n = std::strtoul(p, &end, 10);
+        if (end == p)
+        {
+            break;
+        }
+        if (n == s_PresentCount)
+        {
+            const i32 w = GAME_WINDOW_WIDTH, h = GAME_WINDOW_HEIGHT;
+            std::vector<u8> rows(w * h * 4);
+            g_Supervisor.gfxDevice->ReadPixels(0, 0, w, h, rows.data());
+            SDL_Surface *s = SDL_CreateRGBSurfaceWithFormatFrom(rows.data(), w, h, 32, w * 4, SDL_PIXELFORMAT_ABGR8888);
+            const char *dir = std::getenv("TH07_SHOT_DIR");
+            char path[512];
+            std::snprintf(path, sizeof(path), "%s/shot-%lu.bmp", dir ? dir : ".", n);
+            if (s != NULL)
+            {
+                std::printf("TH07_SHOT %s: %s\n", path, SDL_SaveBMP(s, path) == 0 ? "saved" : SDL_GetError());
+                SDL_FreeSurface(s);
+            }
+        }
+        p = *end == ',' ? end + 1 : end;
+    }
+}
 
 void GameWindow::Present()
 {
     char snapshotPath[252];
     i32 i;
 
-    g_Supervisor.gfxDevice->SwapBuffers();
-
+    ShotIfAsked();
+    u64 statsT0 = StatsNow(); // a test picture's read-back and save are not the game's time
+    // mister: the game's own screen capture (pause and replay pictures) reads the back buffer before the swap, not
+    //   after (the buffer's content after a swap is not defined; Pinedra's has the next frame's start)
     g_AnmManager->TakeScreenshotIfRequested();
+    g_Supervisor.gfxDevice->SwapBuffers();
+    StatsPresented(StatsNow() - statsT0);
+
     if (WAS_PRESSED_RAW(TH_BUTTON_HOME))
     {
         std::filesystem::create_directory("snapshot");
@@ -71,6 +222,7 @@ RenderResult GameWindow::Render()
     if (this->curFrame == 0)
     {
     begin_loop:
+        u64 statsT0 = StatsNow();
         if ((i32)g_Supervisor.cfg.frameskipConfig <= (i32)this->curFrame)
         {
             g_AnmManager->ResetVertexBuffer();
@@ -87,9 +239,15 @@ RenderResult GameWindow::Render()
         g_Supervisor.viewport.width = GAME_WINDOW_WIDTH;
         g_Supervisor.viewport.height = GAME_WINDOW_HEIGHT;
         g_Supervisor.gfxDevice->SetViewport(g_Supervisor.viewport);
+        u64 statsT1 = StatsNow();
+        s_StatsDraw += statsT1 - statsT0;
+        s_FrameDraw += statsT1 - statsT0;
 
         chainRes = g_Chain.RunCalcChain();
         g_SoundPlayer.ProcessQueues();
+        s_StatsCalc += StatsNow() - statsT1;
+        s_FrameCalc += StatsNow() - statsT1;
+        s_StatsFrameWork += StatsNow() - statsT0;
 
         if (!chainRes)
         {
@@ -132,6 +290,12 @@ RenderResult GameWindow::Render()
 
                 goto begin_loop;
             }
+            // mister: the wait for the next frame's time sleeps instead of spinning through the main loop (that spin
+            //   took a whole CPU from the sound and the GPU driver's threads); woken a millisecond early
+            if ((1.0 / 60.0) - perfDiff > 0.002)
+            {
+                SDL_Delay((u32)(((1.0 / 60.0) - perfDiff) * 1000.0) - 1);
+            }
         }
     }
 
@@ -154,9 +318,13 @@ RenderResult GameWindow::Render()
 
 ZunResult GameWindow::InitInterface()
 {
-    for (auto gfxInit : g_RenderingBackends)
+    for (auto &backend : g_RenderingBackends)
     {
-        g_Supervisor.gfxDevice = gfxInit();
+        if (!RendererWanted(backend.name))
+        {
+            continue;
+        }
+        g_Supervisor.gfxDevice = backend.init();
         if (g_Supervisor.gfxDevice)
         {
             g_Supervisor.hasLockableBackbuffer = 1;
@@ -171,6 +339,14 @@ ZunResult GameWindow::InitInterface()
 
 ZunResult GameWindow::CreateGameWindow()
 {
+    const char *statsEvery = std::getenv("TH07_FRAMESTATS");
+    if (statsEvery != NULL && std::atoi(statsEvery) > 0)
+    {
+        s_StatsEvery = std::atoi(statsEvery);
+    }
+    s_FrameLog = std::getenv("TH07_FRAMELOG") != NULL;
+    s_StatsWallStart = StatsNow();
+
     if (SDL_Init(SDL_INIT_VIDEO) < 0)
     {
         g_GameErrorContext.Fatal("Direct3D オブジェクトは何故か作成出来なかった\n");
@@ -187,9 +363,21 @@ ZunResult GameWindow::CreateGameWindow()
     g_GameWindow.isAppInactive = 0;
     g_LastPerfCounter = SDL_GetPerformanceCounter();
 
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+    // mister: the context the first wanted renderer needs (set before the window: SDL picks its GL library by it)
+#ifdef TH07_GLES
+    if (RendererWanted("gles"))
+    {
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+    }
+    else
+#endif
+    {
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_COMPATIBILITY);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 1);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 4);
+    }
 
     g_GameWindow.window = SDL_CreateWindow("東方妖々夢　〜 Perfect Cherry Blossom. ver 1.00b",
                                            SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,

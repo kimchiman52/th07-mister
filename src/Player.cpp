@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include "Player.hpp"
 
 #include "AnmIdx.hpp"
@@ -1136,6 +1137,12 @@ void Player::ScoreGraze(ZunVec3 *param_1)
 
 void Player::Die()
 {
+    // mister: TH07_INVINCIBLE=1 (a test hook): the player is never hit, so a scripted run plays every stage to its end
+    static const bool invincible = std::getenv("TH07_INVINCIBLE") != NULL;
+    if (invincible)
+    {
+        return;
+    }
     g_GameManager.RegenerateGameIntegrityCsum();
     g_EffectManager.SpawnSpecialEffect(12, &this->pos, 3, 1, 0xff4040ff);
     g_EffectManager.SpawnEffect(6, &this->pos, 16, 0xffffffff);
@@ -1631,7 +1638,12 @@ void Player::UpdateBorderAndBombState()
             {
                 g_ReplayManager->replayEventFlags |= 1;
                 g_GameManager.AddBombsUsed(1);
-                g_GameManager.AddBombsRemaining(-1);
+                // mister: TH07_BOMBS=1 (a test hook): bombs never run out
+                static const bool endlessBombs = std::getenv("TH07_BOMBS") != NULL;
+                if (!endlessBombs)
+                {
+                    g_GameManager.AddBombsRemaining(-1);
+                }
                 g_Gui.bombDisplayUpdateFrames = 2;
                 this->bombInfo.isFocus = (i32)this->isFocus;
                 this->bombInfo.isInUse = TRUE;

@@ -1,5 +1,10 @@
 #include <SDL2/SDL.h>
+#include <csignal>
 #include <cstdio>
+#include <cstdlib>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 // pull in gameerrorcontext::flush before anmmanager::releasesurfaces
 #include "AnmManager.hpp"
@@ -26,12 +31,32 @@ void AnmManager::TakeScreenshotIfRequested()
     }
 }
 
+// mister: SIGUSR2 ends the game at once with 75, the status Pinedra's launcher takes as "its core went away": the
+//   MiSTer main program (mister/agpl, MiSTer_TH07) sends it before it loads another core, so the launcher loads
+//   nothing over the new core
+#ifndef _WIN32
+static void EndNow(int)
+{
+    _exit(75);
+}
+#endif
+
 int main(int argc, char *argv[])
 {
     (void)argc;
     (void)argv;
 
     i32 res;
+#ifndef _WIN32
+    std::signal(SIGUSR2, EndNow);
+    // TH07_END_ON_TERM (th07-mister.sh sets it): SIGTERM ends at once too. Pinedra's driver sends it when the core
+    // went away and gives the program 3 s; the game's own quit path (SDL_QUIT) takes longer and was killed. Set
+    // before SDL_Init, which then leaves it alone
+    if (std::getenv("TH07_END_ON_TERM") != NULL)
+    {
+        std::signal(SIGTERM, EndNow);
+    }
+#endif
 
     res = RENDER_RESULT_KEEP_RUNNING;
 
@@ -108,6 +133,10 @@ start:
                 if (!g_Supervisor.controller)
                 {
                     g_Supervisor.controller = SDL_GameControllerOpen(e.cdevice.which);
+                    // mister: which pad the game took (on the MiSTer: "MiSTer gamepad")
+                    std::fprintf(stderr, "th07: pad %s\n",
+                                 g_Supervisor.controller ? SDL_GameControllerName(g_Supervisor.controller)
+                                                         : SDL_GetError());
                 }
                 break;
             case SDL_CONTROLLERDEVICEREMOVED:

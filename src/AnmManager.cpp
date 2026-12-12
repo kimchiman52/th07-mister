@@ -2132,8 +2132,54 @@ ZunResult AnmManager::LoadSurface(i32 surfaceIdx, const char *path)
     return ZUN_SUCCESS;
 }
 
+// mister: a surface's texture (CopySurfaceToBackBuffer, DrawEndingRect) is made and filled once and kept until the
+//   surface is freed (ForgetSurfaceTexture); upstream made, filled and deleted it each frame, a 640x480 upload per
+//   frame on every screen with a background picture (the title, as our Touhou 6 port found on the MiSTer)
+void AnmManager::BindSurfaceTexture(SDL_Surface *surf)
+{
+    SurfaceTexture *free = nullptr;
+    for (SurfaceTexture &st : this->surfaceTextures)
+    {
+        if (st.surface == surf)
+        {
+            g_Supervisor.gfxDevice->BindTexture(st.handle);
+            return;
+        }
+        if (st.surface == nullptr && free == nullptr)
+        {
+            free = &st;
+        }
+    }
+    GfxTextureHandle tex = g_Supervisor.gfxDevice->CreateTexture();
+    g_Supervisor.gfxDevice->BindTexture(tex);
+    g_Supervisor.gfxDevice->SetTextureImage(surf->w, surf->h, PIXEL_RGBA, PIXEL_UNSIGNED_BYTE, surf->pixels);
+    if (free == nullptr)
+    {
+        // no room: cannot be (a slot for each of the surfaces that can be alive); the first slot is given up
+        free = &this->surfaceTextures[0];
+        g_Supervisor.gfxDevice->DeleteTexture(free->handle);
+    }
+    free->surface = surf;
+    free->handle = tex;
+}
+
+void AnmManager::ForgetSurfaceTexture(SDL_Surface *surf)
+{
+    for (SurfaceTexture &st : this->surfaceTextures)
+    {
+        if (st.surface == surf && surf != nullptr)
+        {
+            g_Supervisor.gfxDevice->DeleteTexture(st.handle);
+            st.surface = nullptr;
+            st.handle = {0};
+        }
+    }
+}
+
 void AnmManager::ReleaseSurface(i32 surfaceIdx)
 {
+    ForgetSurfaceTexture(this->surfaces[surfaceIdx]);
+    ForgetSurfaceTexture(this->surfacesBis[surfaceIdx]);
     if (this->surfaces[surfaceIdx])
     {
         SDL_FreeSurface(this->surfaces[surfaceIdx]);
@@ -2155,10 +2201,7 @@ void AnmManager::CopySurfaceToBackBuffer(i32 surfaceIdx, i32 left, i32 top, i32 
 
     SDL_Surface *surf = this->surfacesBis[surfaceIdx];
 
-    GfxTextureHandle tex = g_Supervisor.gfxDevice->CreateTexture();
-    g_Supervisor.gfxDevice->BindTexture(tex);
-    g_Supervisor.gfxDevice->SetTextureImage(surf->w, surf->h, PIXEL_RGBA, PIXEL_UNSIGNED_BYTE,
-                                            surf->pixels);
+    BindSurfaceTexture(surf);
 
     VertexTex1DiffuseXyzrhw vertices[4];
     f32 width = (f32)this->surfaceSourceInfo[surfaceIdx].width;
@@ -2191,7 +2234,7 @@ void AnmManager::CopySurfaceToBackBuffer(i32 surfaceIdx, i32 left, i32 top, i32 
     g_Supervisor.gfxDevice->DrawPrimitiveUP(PRIM_TRIANGLE_STRIP, 2, vertices,
                                             sizeof(VertexTex1DiffuseXyzrhw));
     g_Supervisor.gfxDevice->Enable(CAPS_ALPHA_TEST);
-    g_Supervisor.gfxDevice->DeleteTexture(tex);
+    g_Supervisor.gfxDevice->BindTexture({0}); // as upstream left it (its texture deleted)
 }
 
 void AnmManager::DrawEndingRect(i32 surfaceIdx, i32 rectX, i32 rectY, i32 rectLeft, i32 rectTop,
@@ -2205,10 +2248,7 @@ void AnmManager::DrawEndingRect(i32 surfaceIdx, i32 rectX, i32 rectY, i32 rectLe
     SDL_Surface *surf =
         this->surfaces[surfaceIdx] ? this->surfaces[surfaceIdx] : this->surfacesBis[surfaceIdx];
 
-    GfxTextureHandle tex = g_Supervisor.gfxDevice->CreateTexture();
-    g_Supervisor.gfxDevice->BindTexture(tex);
-    g_Supervisor.gfxDevice->SetTextureImage(surf->w, surf->h, PIXEL_RGBA, PIXEL_UNSIGNED_BYTE,
-                                            surf->pixels);
+    BindSurfaceTexture(surf);
 
     VertexTex1DiffuseXyzrhw vertices[4];
     f32 drawWidth = width;
@@ -2240,7 +2280,7 @@ void AnmManager::DrawEndingRect(i32 surfaceIdx, i32 rectX, i32 rectY, i32 rectLe
     g_Supervisor.gfxDevice->DrawPrimitiveUP(PRIM_TRIANGLE_STRIP, 2, vertices,
                                             sizeof(VertexTex1DiffuseXyzrhw));
 
-    g_Supervisor.gfxDevice->DeleteTexture(tex);
+    g_Supervisor.gfxDevice->BindTexture({0}); // as upstream left it (its texture deleted)
 }
 
 void AnmManager::TakeScreenshot(i32 textureId, i32 srcLeft, i32 srcTop, i32 srcWidth, i32 srcHeight,

@@ -101,6 +101,10 @@ struct ThBgmDataSource
 
 #define MAX_SOUND_COMMANDS 31
 
+// mister: callbacks of SDL's audio the engine could not fill (SoundPlayer.cpp); TH07_FRAMESTATS prints it
+#include <atomic>
+extern std::atomic<u32> g_AudioUnderruns;
+
 struct SoundPlayer
 {
     SoundPlayer();
