@@ -1,5 +1,6 @@
 #include <cstdlib>
 #include "MainMenu.hpp"
+#include "TextHelper.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -2497,6 +2498,23 @@ ZunResult MainMenu::ActualAddedCallback()
     this->curDescriptionVm = this->descriptionVms;
     g_GameManager.demo = 0;
     g_GameManager.demoFrames = 0;
+    // mister: the menus' description lines drawn ahead on the second core (TextHelper::Prerender), with their pixels
+    //   as the description sprite has them (x 0, 512 x 256, the menus' colours): a menu draws all of its lines (each
+    //   after a blank) in one frame
+    const TextComposeAsk descAsk = {0, 512, 256, 15, 0xfff0e0, 0x300000};
+    TextHelper::Prerender(" ", 15, &descAsk, 1);
+    for (const char *line : g_MainMenuStrings)
+    {
+        TextHelper::Prerender(line, 15, &descAsk, 1);
+    }
+    for (const char *line : g_OptionsStrings)
+    {
+        TextHelper::Prerender(line, 15, &descAsk, 1);
+    }
+    for (const char *line : g_KeyConfigStrings)
+    {
+        TextHelper::Prerender(line, 15, &descAsk, 1);
+    }
     return ZUN_SUCCESS;
 }
 

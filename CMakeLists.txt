@@ -24,6 +24,7 @@ set(SOURCES
     src/Ending.cpp
     src/EnemyEclInstr.cpp
     src/EnemyManager.cpp
+    src/FieldLock.cpp
     src/FileSystem.cpp
     src/GameErrorContext.cpp
     src/GameManager.cpp

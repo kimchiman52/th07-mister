@@ -25,8 +25,10 @@
 #endif
 #include "graphics/Gl1.hpp"
 #include "graphics/ZunGraphics.hpp"
+#include "FieldLock.hpp"
 
 GameWindow g_GameWindow;
+static f64 s_FramePeriod = 1.0 / 60.0; // mister: the time of the frame after the last present (FieldLock)
 i32 g_FrameCount;
 f64 g_LastFrameTime;
 u64 g_LastPerfCounter;
@@ -261,8 +263,12 @@ RenderResult GameWindow::Render()
         this->curFrame++;
     }
 
+    // mister: a frame's time with vsync off: 1/60 s, or the field lock's (FieldLock.cpp: the frames held at their
+    //   place in the CRT's field, at its rate)
     if (g_Supervisor.VsyncDisabled())
     {
+        FieldLock::Start();
+        const f64 period = s_FramePeriod;
         if (this->curFrame != 0)
         {
             perfCounter = SDL_GetPerformanceCounter();
@@ -273,14 +279,14 @@ RenderResult GameWindow::Render()
                 g_LastPerfCounter = perfCounter;
             }
 
-            if (perfDiff >= (1.0 / 60.0) || g_GameWindow.usesRelativePath)
+            if (perfDiff >= period || g_GameWindow.usesRelativePath)
             {
-                u64 frameTicks = g_GameWindow.frequency / 60.0;
+                u64 frameTicks = g_GameWindow.frequency * period;
 
-                while (perfDiff >= (1.0 / 60.0))
+                while (perfDiff >= period)
                 {
                     g_LastPerfCounter += frameTicks;
-                    perfDiff -= (1.0 / 60.0);
+                    perfDiff -= period;
                 }
 
                 if ((i32)g_Supervisor.cfg.frameskipConfig < (i32)this->curFrame)
@@ -292,9 +298,9 @@ RenderResult GameWindow::Render()
             }
             // mister: the wait for the next frame's time sleeps instead of spinning through the main loop (that spin
             //   took a whole CPU from the sound and the GPU driver's threads); woken a millisecond early
-            if ((1.0 / 60.0) - perfDiff > 0.002)
+            if (period - perfDiff > 0.002)
             {
-                SDL_Delay((u32)(((1.0 / 60.0) - perfDiff) * 1000.0) - 1);
+                SDL_Delay((u32)((period - perfDiff) * 1000.0) - 1);
             }
         }
     }
@@ -311,6 +317,10 @@ RenderResult GameWindow::Render()
         Present();
         this->curFrame = 0;
         g_FrameCount++;
+        if (g_Supervisor.VsyncDisabled())
+        {
+            s_FramePeriod = FieldLock::NextFrameSeconds();
+        }
     }
 
     return RENDER_RESULT_KEEP_RUNNING;
