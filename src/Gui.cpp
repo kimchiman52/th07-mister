@@ -17,6 +17,7 @@
 #include "SoundPlayer.hpp"
 #include "Stage.hpp"
 #include "Supervisor.hpp"
+#include "TextHelper.hpp"
 #include "ZunResult.hpp"
 #include "dxutil.hpp"
 
@@ -667,6 +668,60 @@ ZunResult Gui::ActualAddedCallback()
     return ZUN_SUCCESS;
 }
 
+// mister: the dialogue's text colours (MsgRead sets them; PrerenderMsgText asks for its lines in them)
+static const u32 kMsgTextColorsA[2] = {0xe8f0ff, 0xffe8f0};
+static const u32 kMsgTextColorsB[2] = {0, 0};
+
+// mister: every line of a dialogue file's texts handed to TextHelper to be drawn ahead on the second core (the blank
+//   line too), in the file's order. The dialogue lines are drawn at font height 15 (msg.fontSize; a sprite scale other
+//   than 1 just finds nothing drawn ahead and draws as before). For the dialogue lines (and the blank, in both colours)
+//   the uploaded pixels are asked for too, at the place a dialogue line's sprite has (x 0, 512 x 256 pixels, as the
+//   text anm has them: a draw elsewhere just finds no pixels made ahead); the introduced names are centred by their
+//   width, so only their text is drawn ahead. The walk stays inside the file.
+static void PrerenderMsgText(const MsgRawHeader *file, u32 size)
+{
+    if (file == NULL || size < 4 || file->numInstrs <= 0 || 4 + (u64)file->numInstrs * 4 > size)
+    {
+        return;
+    }
+    TextComposeAsk asks[2];
+    for (i32 c = 0; c < 2; c++)
+    {
+        asks[c] = {0, 512, 256, 15, kMsgTextColorsA[c], kMsgTextColorsB[c]};
+    }
+    TextHelper::Prerender(" ", 15, asks, 2);
+    for (i32 m = 0; m < file->numInstrs; m++)
+    {
+        u32 at = file->offsets[m];
+        for (i32 n = 0; n < 4096 && at + 4 <= size; n++)
+        {
+            const MsgRawInstr *instr = (const MsgRawInstr *)((const u8 *)file + at);
+            if (at + 4 + instr->argsize > size || instr->opcode == MSG_DELETE)
+            {
+                break;
+            }
+            if ((instr->opcode == MSG_DIALOGUE || instr->opcode == MSG_TEXT_INTRODUCE) && instr->argsize > 4)
+            {
+                const char *text = instr->args.dialogue.text;
+                const u32 room = instr->argsize - 4;
+                const i16 color = instr->args.dialogue.textColor;
+                if (memchr(text, 0, room) != NULL)
+                {
+                    if (instr->opcode == MSG_DIALOGUE && color >= 0 && color < 2)
+                    {
+                        TextHelper::Prerender(text, 15, &asks[color], 1);
+                    }
+                    else
+                    {
+                        TextHelper::Prerender(text, 15);
+                    }
+                }
+            }
+            at += 4 + instr->argsize;
+        }
+    }
+}
+
 ZunResult Gui::LoadMsg(const char *filename)
 {
     FreeMsgFile();
@@ -679,6 +734,7 @@ ZunResult Gui::LoadMsg(const char *filename)
 
     this->impl->msg.currentMsgIdx = -1;
     this->impl->msg.curInstr = NULL;
+    PrerenderMsgText(this->impl->msg.msgFile, g_LastFileSize);
 
     return ZUN_SUCCESS;
 }
@@ -710,10 +766,10 @@ void GuiImpl::MsgRead(i32 msgIdx)
     this->msg.dialogueLines[0].anmFileIdx = -1;
     this->msg.dialogueLines[1].anmFileIdx = -1;
     this->msg.fontSize = 15;
-    this->msg.textColorsA[0] = 0xe8f0ff;
-    this->msg.textColorsA[1] = 0xffe8f0;
-    this->msg.textColorsB[0] = 0;
-    this->msg.textColorsB[1] = 0;
+    this->msg.textColorsA[0] = kMsgTextColorsA[0];
+    this->msg.textColorsA[1] = kMsgTextColorsA[1];
+    this->msg.textColorsB[0] = kMsgTextColorsB[0];
+    this->msg.textColorsB[1] = kMsgTextColorsB[1];
     this->msg.dialogueSkippable = 1;
     g_BulletManager.RemoveAllBullets(ITEM_STATE_AUTOCOLLECT);
     g_EnemyManager.RemoveAllEnemies(0, 0);

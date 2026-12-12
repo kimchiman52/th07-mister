@@ -7,6 +7,14 @@
 #include "graphics/ZunGraphics.hpp"
 #include "inttypes.hpp"
 
+// mister: where and how a string drawn ahead will be drawn (RenderTextToTextureBold's values but the string, the
+//   height and the texture): TextHelper::Prerender makes its pixels too
+struct TextComposeAsk
+{
+    i32 xPos, spriteWidth, spriteHeight, fontWidth;
+    u32 textColor, outlineType;
+};
+
 struct TextHelper
 {
     TextHelper();
@@ -15,6 +23,9 @@ struct TextHelper
     bool AllocateBuffer(i32 width, i32 height);
     bool ReleaseBuffer();
     bool InvertAlpha(i32 x, i32 y, i32 spriteWidth, i32 fontHeight, i32 param5);
+    bool InvertAlphaBox(i32 spriteWidth, i32 fontHeight, i32 param5, i32 px0, i32 py0, i32 px1, i32 py1);
+    void InvertAlphaPixels(i32 x, i32 y, i32 spriteWidth, i32 fontHeight, i32 param5, i32 px0, i32 py0, i32 px1,
+                           i32 py1);
     bool CopyTextToTexture(i32 yPos, i32 spriteWidth, i32 spriteHeight, i32 fontHeight,
                            i32 fontWidth, GfxTextureHandle outTexture);
 
@@ -24,6 +35,9 @@ struct TextHelper
                                         i32 fontHeight, i32 fontWidth, u32 textColor,
                                         u32 outlineType, char *string, GfxTextureHandle outTexture);
     static i32 GetLogicalStringWidth(const char *str);
+    // mister: the string drawn ahead on the second core for a later RenderTextToTextureBold with this fontHeight (and
+    //   its pixels for each of the asks; the 512 newest kept)
+    static void Prerender(const char *string, i32 fontHeight, const TextComposeAsk *asks = NULL, i32 numAsks = 0);
 
     SDL_Surface *buffer;
     i32 width;

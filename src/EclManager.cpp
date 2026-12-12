@@ -1,4 +1,7 @@
 #include "EclManager.hpp"
+#include "TextHelper.hpp"
+#include <algorithm>
+#include <vector>
 
 #include <cstdio>
 
@@ -57,6 +60,46 @@ EclManager g_EclManager;
 
 EclGlobalVars g_GlobalEclVars;
 
+// mister: the stage's spell card names (BeginSpellcard's, Shift-JIS under XOR 0xaa) drawn ahead on the second core
+//   (TextHelper::Prerender) as the stage loads: a card's name was drawn by FreeType in the frame it began. Each sub is
+//   walked from its offset to the next sub's (or the file's end), inside the file.
+static void PrerenderSpellcardNames(const EclRawHeader *file, u32 size)
+{
+    if (file == NULL || size < sizeof(EclRawHeader) || file->subCount <= 0 ||
+        sizeof(EclRawHeader) + (u64)file->subCount * 4 > size)
+    {
+        return;
+    }
+    std::vector<u32> starts(file->subTableOffsets, file->subTableOffsets + file->subCount);
+    std::sort(starts.begin(), starts.end());
+    starts.push_back(size);
+    for (size_t i = 0; i + 1 < starts.size(); i++)
+    {
+        u32 at = starts[i];
+        const u32 end = std::min(starts[i + 1], size);
+        while (at + 12 <= end)
+        {
+            const EclRawInstr *instr = (const EclRawInstr *)((const u8 *)file + at);
+            if (instr->size < 12 || at + instr->size > end)
+            {
+                break;
+            }
+            if (instr->id == ECL_BEGIN_SPELLCARD && instr->size >= 12 + 4 + 48)
+            {
+                char name[49];
+                memcpy(name, &instr->args[1], 48);
+                for (i32 k = 0; k < 48; k++)
+                {
+                    name[k] = (char)((u8)name[k] ^ 0xaa);
+                }
+                name[48] = '\0';
+                TextHelper::Prerender(name, 15);
+            }
+            at += instr->size;
+        }
+    }
+}
+
 ZunResult EclManager::Load(const char *path)
 {
     i32 i;
@@ -80,6 +123,7 @@ ZunResult EclManager::Load(const char *path)
         this->subTable[i] = (EclRawInstr *)((uintptr_t)this->eclFile->subTableOffsets[i] +
                                             (uintptr_t)this->eclFile);
     }
+    PrerenderSpellcardNames(this->eclFile, g_LastFileSize);
     return ZUN_SUCCESS;
 }
 

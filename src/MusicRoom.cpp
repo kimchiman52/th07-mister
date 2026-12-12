@@ -1,4 +1,5 @@
 #include "MusicRoom.hpp"
+#include "TextHelper.hpp"
 
 #include "AnmIdx.hpp"
 #include "AnmManager.hpp"
@@ -350,6 +351,23 @@ LAB_0043b195:
         else
         {
             arg->descriptionSprites[offset].active = 0;
+        }
+    }
+    // mister: every track's description lines drawn ahead on the second core (TextHelper::Prerender), with their
+    //   pixels as a description line's sprite has them (x 0, 512 x 256, the colours above): choosing a track draws its
+    //   lines in one frame
+    const TextComposeAsk descAsk = {0, 512, 256, 15, 0xffe0c0, 0x300000};
+    for (offset = 0; offset < arg->numDescriptors; offset++)
+    {
+        for (i32 line = 0; line < 8; line++)
+        {
+            char buf[65];
+            memcpy(buf, arg->trackDescriptors[offset].description[line], 64);
+            buf[64] = '\0';
+            if (buf[0] != '\0')
+            {
+                TextHelper::Prerender(buf, 15, &descAsk, 1);
+            }
         }
     }
     free(firstChar);

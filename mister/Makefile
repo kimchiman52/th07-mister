@@ -16,7 +16,7 @@ IMGTTF_CFLAGS ?= -I$(DEPS)/include -I$(DEPS)/include/SDL2
 IMGTTF_LIBS ?= -L$(DEPS)/lib -lSDL2_image -lSDL2_ttf -lfreetype
 
 SRCS := AnmManager AnmVm AsciiManager BombData BulletManager Chain Controller EclManager EffectManager Ending \
-  EnemyEclInstr EnemyManager FileSystem GameErrorContext GameManager GameWindow Gui ItemManager MainMenu MidiOutput \
+  EnemyEclInstr EnemyManager FieldLock FileSystem GameErrorContext GameManager GameWindow Gui ItemManager MainMenu MidiOutput \
   MusicRoom Player ReplayManager ResultScreen Rng ScreenEffect SoundPlayer Stage Supervisor TextHelper main \
   graphics/Gl1 pbg4/Lzss pbg4/Pbg4Archive pbg4/Pbg4File utils
 DEFS := -DNDEBUG
