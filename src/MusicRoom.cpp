@@ -1,5 +1,6 @@
 #include "MusicRoom.hpp"
 #include "TextHelper.hpp"
+#include <cstring>
 
 #include "AnmIdx.hpp"
 #include "AnmManager.hpp"
@@ -216,13 +217,103 @@ u32 MusicRoom::OnDraw(MusicRoom *arg)
     return CHAIN_CALLBACK_RESULT_CONTINUE;
 }
 
+// mister: the parse of musiccmt.txt (the loop AddedCallback had), shared with PrerenderAhead: the descriptors read
+//   into DESCRIPTORS, their number returned
+static i32 ParseTrackDescriptors(TrackDescriptor *descriptors, char *firstChar, u32 size)
+{
+    char *curChar = firstChar;
+    i32 offset;
+    i32 charIdx;
+    i32 lineIdx;
+    offset = -1;
+    while (((uintptr_t)curChar - (uintptr_t)firstChar) < size)
+    {
+        if (*curChar == '@')
+        {
+            curChar++;
+            offset++;
+            charIdx = 0;
+            while (*curChar != '\n' && *curChar != '\r')
+            {
+                descriptors[offset].path[charIdx] = *curChar;
+                curChar++;
+                charIdx++;
+                if (((uintptr_t)curChar - (uintptr_t)firstChar) >= size)
+                {
+                    goto LAB_0043b195;
+                }
+            }
+            while (*curChar == '\n' || *curChar == '\r')
+            {
+                curChar++;
+                if (((uintptr_t)curChar - (uintptr_t)firstChar) >= size)
+                {
+                    goto LAB_0043b195;
+                }
+            }
+            charIdx = 0;
+            while (*curChar != '\n' && *curChar != '\r')
+            {
+                descriptors[offset].title[charIdx] = *curChar;
+                curChar++;
+                charIdx++;
+                if (((uintptr_t)curChar - (uintptr_t)firstChar) >= size)
+                {
+                    goto LAB_0043b195;
+                }
+            }
+            while (*curChar == '\n' && *curChar == '\r')
+            {
+                curChar++;
+                if (((uintptr_t)curChar - (uintptr_t)firstChar) >= size)
+                {
+                    goto LAB_0043b195;
+                }
+            }
+            for (lineIdx = 0; lineIdx < ARRAY_SIZE_SIGNED(MusicRoom::descriptionSprites); lineIdx++)
+            {
+                if (*curChar == '@')
+                {
+                    break;
+                }
+
+                memset(descriptors[offset].description[lineIdx], 0,
+                       sizeof(descriptors[offset].description[lineIdx]));
+                charIdx = 0;
+                while (*curChar != '\n' && *curChar != '\r')
+                {
+                    descriptors[offset].description[lineIdx][charIdx] = *curChar;
+                    curChar++;
+                    charIdx++;
+                    if (((uintptr_t)curChar - (uintptr_t)firstChar) >= size)
+                    {
+                        goto LAB_0043b195;
+                    }
+                }
+                while (*curChar == '\n' || *curChar == '\r')
+                {
+                    curChar++;
+                    if (((uintptr_t)curChar - (uintptr_t)firstChar) >= size)
+                    {
+                        goto LAB_0043b195;
+                    }
+                }
+            }
+        }
+        else
+        {
+            curChar++;
+        }
+    }
+LAB_0043b195:
+    return offset + 1;
+}
+
 ZunResult MusicRoom::AddedCallback(MusicRoom *arg)
 {
     char lineCharBuffer[66];
     char *firstChar;
-    i32 charIdx;
     char *curChar;
-    i32 lineIdx;
     i32 offset;
     if (g_AnmManager->LoadSurface(0, "data/result/music.jpg") != ZUN_SUCCESS)
     {
@@ -243,88 +334,7 @@ ZunResult MusicRoom::AddedCallback(MusicRoom *arg)
     }
 
     arg->trackDescriptors = new TrackDescriptor[MAX_TRACK_DESCRIPTORS];
-    offset = -1;
-    while (((uintptr_t)curChar - (uintptr_t)firstChar) < g_LastFileSize)
-    {
-        if (*curChar == '@')
-        {
-            curChar++;
-            offset++;
-            charIdx = 0;
-            while (*curChar != '\n' && *curChar != '\r')
-            {
-                arg->trackDescriptors[offset].path[charIdx] = *curChar;
-                curChar++;
-                charIdx++;
-                if (((uintptr_t)curChar - (uintptr_t)firstChar) >= g_LastFileSize)
-                {
-                    goto LAB_0043b195;
-                }
-            }
-            while (*curChar == '\n' || *curChar == '\r')
-            {
-                curChar++;
-                if (((uintptr_t)curChar - (uintptr_t)firstChar) >= g_LastFileSize)
-                {
-                    goto LAB_0043b195;
-                }
-            }
-            charIdx = 0;
-            while (*curChar != '\n' && *curChar != '\r')
-            {
-                arg->trackDescriptors[offset].title[charIdx] = *curChar;
-                curChar++;
-                charIdx++;
-                if (((uintptr_t)curChar - (uintptr_t)firstChar) >= g_LastFileSize)
-                {
-                    goto LAB_0043b195;
-                }
-            }
-            while (*curChar == '\n' && *curChar == '\r')
-            {
-                curChar++;
-                if (((uintptr_t)curChar - (uintptr_t)firstChar) >= g_LastFileSize)
-                {
-                    goto LAB_0043b195;
-                }
-            }
-            for (lineIdx = 0; lineIdx < ARRAY_SIZE_SIGNED(arg->descriptionSprites); lineIdx++)
-            {
-                if (*curChar == '@')
-                {
-                    break;
-                }
-
-                memset(arg->trackDescriptors[offset].description[lineIdx], 0,
-                       sizeof(arg->trackDescriptors[offset].description[lineIdx]));
-                charIdx = 0;
-                while (*curChar != '\n' && *curChar != '\r')
-                {
-                    arg->trackDescriptors[offset].description[lineIdx][charIdx] = *curChar;
-                    curChar++;
-                    charIdx++;
-                    if (((uintptr_t)curChar - (uintptr_t)firstChar) >= g_LastFileSize)
-                    {
-                        goto LAB_0043b195;
-                    }
-                }
-                while (*curChar == '\n' || *curChar == '\r')
-                {
-                    curChar++;
-                    if (((uintptr_t)curChar - (uintptr_t)firstChar) >= g_LastFileSize)
-                    {
-                        goto LAB_0043b195;
-                    }
-                }
-            }
-        }
-        else
-        {
-            curChar++;
-        }
-    }
-LAB_0043b195:
-    arg->numDescriptors = offset + 1;
+    arg->numDescriptors = ParseTrackDescriptors(arg->trackDescriptors, firstChar, g_LastFileSize);
     for (offset = 0; offset < arg->numDescriptors; offset++)
     {
         g_AnmManager->SetAnmIdxAndExecuteScript(&arg->titleSprites[offset],
@@ -386,9 +396,52 @@ ZunResult MusicRoom::DeletedCallback(MusicRoom *arg)
     return ZUN_SUCCESS;
 }
 
+static MusicRoom g_MusicRoom;
+
+// mister: the music room's track titles and the description lines of the track it will show drawn ahead on the second
+//   core (TextHelper::Prerender), with their pixels as the sprites have them (the titles: x 0, 512 x 512, the title
+//   colours; the description lines as in AddedCallback), so that entering the music room takes them made already:
+//   asked when the title menu starts
+void MusicRoom::PrerenderAhead()
+{
+    char *firstChar = (char *)FileSystem::OpenFile("data/musiccmt.txt", 0);
+    if (firstChar == NULL)
+    {
+        return;
+    }
+    TrackDescriptor *descriptors = new TrackDescriptor[MAX_TRACK_DESCRIPTORS]();
+    const i32 count = ParseTrackDescriptors(descriptors, firstChar, g_LastFileSize);
+    free(firstChar);
+    const TextComposeAsk titleAsk = {0, 512, 512, 15, 0xc0e0ff, 0x302080};
+    const TextComposeAsk descAsk = {0, 512, 256, 15, 0xffe0c0, 0x300000};
+    for (i32 i = 0; i < count; i++)
+    {
+        // a title is DrawVmTextFmt's format string: one with a '%' is left to be drawn as it is now
+        if (std::strchr(descriptors[i].title, '%') == NULL)
+        {
+            TextHelper::Prerender(descriptors[i].title, 15, &titleAsk, 1);
+        }
+    }
+    if (g_MusicRoom.selectedIdx >= 0 && g_MusicRoom.selectedIdx < count)
+    {
+        for (i32 line = 0; line < ARRAY_SIZE_SIGNED(g_MusicRoom.descriptionSprites); line++)
+        {
+            char buf[66] = {};
+            std::memcpy(buf, descriptors[g_MusicRoom.selectedIdx].description[line], 64);
+            if (buf[0] != '\0' && std::strchr(buf, '%') == NULL)
+            {
+                TextHelper::Prerender(buf, 15, &descAsk, 1);
+            }
+        }
+    }
+    delete[] descriptors;
+    // and its background picture and its anm file made ahead (AnmManager::PreloadSurface, PreloadAnm)
+    AnmManager::PreloadSurface("data/result/music.jpg");
+    AnmManager::PreloadAnm("data/music00.anm");
+}
+
 ZunResult MusicRoom::RegisterChain()
 {
-    static MusicRoom g_MusicRoom;
     MusicRoom *musicRoom = &g_MusicRoom;
 
     musicRoom->calcChain = g_Chain.CreateElem((ChainCallback)OnUpdate);

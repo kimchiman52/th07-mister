@@ -16,6 +16,7 @@
 #include "FileSystem.hpp"
 #include "GameErrorContext.hpp"
 #include "GameManager.hpp"
+#include "MusicRoom.hpp"
 #include "ReplayManager.hpp"
 #include "ScreenEffect.hpp"
 #include "SoundPlayer.hpp"
@@ -2515,6 +2516,7 @@ ZunResult MainMenu::ActualAddedCallback()
     {
         TextHelper::Prerender(line, 15, &descAsk, 1);
     }
+    MusicRoom::PrerenderAhead();
     return ZUN_SUCCESS;
 }
 

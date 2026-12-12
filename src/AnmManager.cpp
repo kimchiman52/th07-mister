@@ -5,6 +5,10 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
 
 #include "AnmVm.hpp"
 #include "FileSystem.hpp"
@@ -150,11 +154,11 @@ ZunResult AnmManager::LoadTexture(i32 textureIdx, const char *texturePath, u32 c
     return ZUN_SUCCESS;
 }
 
-ZunResult AnmManager::LoadTextureEmbedded(u32 textureIdx, ZunImageInfoEmbedded *imageInfo)
+// mister: LoadTextureEmbedded's conversion of an embedded picture to RGBA32 (NULL when it cannot be made), apart so
+//   that PreloadAnm's thread makes the same
+static SDL_Surface *ConvertEmbeddedImage(ZunImageInfoEmbedded *imageInfo)
 {
     SDL_Surface *surface;
-
-    ReleaseTexture(textureIdx);
 
     u32 bpp = g_TextureBytesPerPixel[imageInfo->format];
     u32 depth = bpp * 8;
@@ -179,18 +183,113 @@ ZunResult AnmManager::LoadTextureEmbedded(u32 textureIdx, ZunImageInfoEmbedded *
         sdlFormat = SDL_PIXELFORMAT_ARGB4444;
         break;
     default:
-        return ZUN_ERROR;
+        return NULL;
     }
 
     surface = SDL_CreateRGBSurfaceWithFormatFrom(imageInfo->data, imageInfo->width,
                                                  imageInfo->height, depth, pitch, sdlFormat);
     if (!surface)
     {
-        return ZUN_ERROR;
+        return NULL;
     }
 
     SDL_Surface *converted = SDL_ConvertSurfaceFormat(surface, SDL_PIXELFORMAT_RGBA32, 0);
     SDL_FreeSurface(surface);
+    return converted;
+}
+
+// mister: a read-ahead thread, joined when the program ends if nothing took its work (a joinable std::thread destroyed
+//   ends the program)
+struct AheadThread
+{
+    std::thread thread;
+    ~AheadThread()
+    {
+        if (thread.joinable())
+        {
+            thread.join();
+        }
+    }
+};
+
+// mister: an anm file read ahead (PreloadAnm): its bytes read on the calling thread (the archive is not read from two
+//   threads), its embedded pictures converted (ConvertEmbeddedImage) on another; LoadAnms takes the bytes when asked
+//   for the same path, and LoadTextureEmbedded the picture made for its image (one file at a time)
+static std::string s_AnmAheadPath;
+static u8 *s_AnmAheadData;
+static std::vector<std::pair<ZunImageInfoEmbedded *, SDL_Surface *>> s_AnmAheadImages;
+static bool s_AnmAheadTaken; // LoadAnms is loading the file read ahead (its thread joined)
+static AheadThread s_AnmAheadThread; // after what it fills: destroyed (joined) first
+
+static void FreeAnmAheadImages()
+{
+    for (auto &image : s_AnmAheadImages)
+    {
+        if (image.second != NULL)
+        {
+            SDL_FreeSurface(image.second);
+        }
+    }
+    s_AnmAheadImages.clear();
+}
+
+void AnmManager::PreloadAnm(const char *path)
+{
+    if (s_AnmAheadPath == path)
+    {
+        return;
+    }
+    if (s_AnmAheadThread.thread.joinable())
+    {
+        s_AnmAheadThread.thread.join();
+    }
+    FreeAnmAheadImages();
+    free(s_AnmAheadData);
+    s_AnmAheadData = NULL;
+    s_AnmAheadPath.clear();
+    u8 *data = FileSystem::OpenFile(path, 0);
+    if (data == NULL)
+    {
+        return;
+    }
+    s_AnmAheadData = data;
+    s_AnmAheadPath = path;
+    s_AnmAheadThread.thread = std::thread([data]() {
+        for (AnmRawEntry *entry = (AnmRawEntry *)data;; entry = (AnmRawEntry *)((u8 *)entry + entry->nextOffset))
+        {
+            if (entry->hasData)
+            {
+                ZunImageInfoEmbedded *image = (ZunImageInfoEmbedded *)((u8 *)entry + entry->textureOffset);
+                s_AnmAheadImages.push_back({image, ConvertEmbeddedImage(image)});
+            }
+            if (entry->nextOffset == 0)
+            {
+                break;
+            }
+        }
+    });
+}
+
+ZunResult AnmManager::LoadTextureEmbedded(u32 textureIdx, ZunImageInfoEmbedded *imageInfo)
+{
+    ReleaseTexture(textureIdx);
+
+    SDL_Surface *converted = NULL;
+    if (s_AnmAheadTaken)
+    {
+        for (auto &image : s_AnmAheadImages)
+        {
+            if (image.first == imageInfo)
+            {
+                converted = image.second;
+                image.second = NULL;
+            }
+        }
+    }
+    if (converted == NULL)
+    {
+        converted = ConvertEmbeddedImage(imageInfo);
+    }
 
     if (!converted)
     {
@@ -299,7 +398,31 @@ i32 AnmManager::LoadAnms(i32 anmIdx, const char *path, i32 spriteIdxOffset)
     u32 ownsMemory;
     AnmRawEntry *entry;
 
-    entry = (AnmRawEntry *)FileSystem::OpenFile(path, 0);
+    if (s_AnmAheadPath == path)
+    {
+        // mister: the file read ahead (PreloadAnm), its pictures taken by LoadTextureEmbedded; what it did not take is
+        //   freed when this returns
+        s_AnmAheadThread.thread.join();
+        s_AnmAheadPath.clear();
+        entry = (AnmRawEntry *)s_AnmAheadData;
+        s_AnmAheadData = NULL;
+        s_AnmAheadTaken = true;
+    }
+    else
+    {
+        entry = (AnmRawEntry *)FileSystem::OpenFile(path, 0);
+    }
+    struct AheadImagesFreed
+    {
+        ~AheadImagesFreed()
+        {
+            if (s_AnmAheadTaken)
+            {
+                FreeAnmAheadImages();
+                s_AnmAheadTaken = false;
+            }
+        }
+    } aheadImagesFreed;
     ownsMemory = 1;
     i32 startIdx = anmIdx;
     if (!entry)
@@ -2098,11 +2221,85 @@ void AnmManager::DrawStringFormat2(AnmVm *vm, u32 textColor, u32 outlineType, co
     vm->visible = 1;
 }
 
+// mister: a picture for LoadSurface decoded ahead on another thread: its file is read here (the archive is not read
+//   from two threads), the JPEG decode and LoadSurface's two conversions are made on the thread, and LoadSurface takes
+//   the two surfaces when it is asked for the same path (one picture at a time; asked again for the one it has or is
+//   making, nothing is done)
+static AheadThread s_SurfaceAheadThread;
+static std::string s_SurfaceAheadPath;
+static SDL_Surface *s_SurfaceAhead[2];
+
+void AnmManager::PreloadSurface(const char *path)
+{
+    if (s_SurfaceAheadPath == path)
+    {
+        return;
+    }
+    if (s_SurfaceAheadThread.thread.joinable())
+    {
+        s_SurfaceAheadThread.thread.join();
+    }
+    s_SurfaceAheadPath.clear();
+    for (SDL_Surface *&surf : s_SurfaceAhead)
+    {
+        if (surf != NULL)
+        {
+            SDL_FreeSurface(surf);
+            surf = NULL;
+        }
+    }
+    u8 *data = FileSystem::OpenFile(path, 0);
+    if (data == NULL)
+    {
+        return;
+    }
+    const u32 size = g_LastFileSize;
+    s_SurfaceAheadPath = path;
+    s_SurfaceAheadThread.thread = std::thread([data, size]() {
+        SDL_RWops *rw = SDL_RWFromMem(data, size);
+        SDL_Surface *surf = IMG_Load_RW(rw, 1);
+        free(data);
+        if (surf == NULL)
+        {
+            return;
+        }
+        SDL_Surface *first = SDL_ConvertSurfaceFormat(surf, SDL_PIXELFORMAT_RGBA32, 0);
+        SDL_FreeSurface(surf);
+        if (first == NULL)
+        {
+            return;
+        }
+        SDL_Surface *second = SDL_ConvertSurfaceFormat(first, SDL_PIXELFORMAT_RGBA32, 0);
+        if (second == NULL)
+        {
+            SDL_FreeSurface(first);
+            return;
+        }
+        s_SurfaceAhead[0] = first;
+        s_SurfaceAhead[1] = second;
+    });
+}
+
 ZunResult AnmManager::LoadSurface(i32 surfaceIdx, const char *path)
 {
     if (this->surfaces[surfaceIdx])
     {
         ReleaseSurface(surfaceIdx);
+    }
+    // mister: the picture decoded ahead (PreloadSurface), when it is this one
+    if (s_SurfaceAheadPath == path)
+    {
+        s_SurfaceAheadThread.thread.join();
+        s_SurfaceAheadPath.clear();
+        if (s_SurfaceAhead[0] != NULL)
+        {
+            this->surfaces[surfaceIdx] = s_SurfaceAhead[0];
+            this->surfacesBis[surfaceIdx] = s_SurfaceAhead[1];
+            s_SurfaceAhead[0] = s_SurfaceAhead[1] = NULL;
+            this->surfaceSourceInfo[surfaceIdx].width = this->surfaces[surfaceIdx]->w;
+            this->surfaceSourceInfo[surfaceIdx].height = this->surfaces[surfaceIdx]->h;
+            return ZUN_SUCCESS;
+        }
     }
     u8 *data = FileSystem::OpenFile(path, 0);
     if (!data)
