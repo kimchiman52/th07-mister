@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include "MainMenu.hpp"
 
 #include <algorithm>
@@ -1635,6 +1636,32 @@ u32 MainMenu::OnUpdateSelectShotType()
                 else
                 {
                     g_GameManager.currentStage = g_GameManager.difficulty + 2;
+                }
+                // mister: test hooks. TH07_DIFFICULTY=N: difficulty N (0 Easy to 3 Lunatic) whatever the menu chose;
+                //   TH07_STAGE=N: the game starts at stage N (1 to 6; 7 Extra, 8 Phantasm, each at its own difficulty);
+                //   TH07_SHOTTYPE=N: 0 Reimu A, 1 Reimu B, 2 Marisa A, 3 Marisa B, 4 Sakuya A, 5 Sakuya B
+                {
+                    const char *difficulty = std::getenv("TH07_DIFFICULTY");
+                    if (difficulty != NULL && std::atoi(difficulty) >= 0 && std::atoi(difficulty) <= 3)
+                    {
+                        g_GameManager.difficulty = (Difficulty)std::atoi(difficulty);
+                    }
+                    const char *firstStage = std::getenv("TH07_STAGE");
+                    if (firstStage != NULL && std::atoi(firstStage) >= 1 && std::atoi(firstStage) <= 6)
+                    {
+                        g_GameManager.currentStage = std::atoi(firstStage) - 1;
+                    }
+                    else if (firstStage != NULL && (std::atoi(firstStage) == 7 || std::atoi(firstStage) == 8))
+                    {
+                        g_GameManager.difficulty = (Difficulty)(std::atoi(firstStage) - 3);
+                        g_GameManager.currentStage = g_GameManager.difficulty + 2;
+                    }
+                    const char *shotType = std::getenv("TH07_SHOTTYPE");
+                    if (shotType != NULL && std::atoi(shotType) >= 0 && std::atoi(shotType) <= 5)
+                    {
+                        g_GameManager.character = std::atoi(shotType) / 2;
+                        g_GameManager.shotType = std::atoi(shotType) % 2;
+                    }
                 }
                 g_Supervisor.curState = SUPERVISOR_STATE_GAMEMANAGER;
                 g_GameManager.SetIsReplay(FALSE);

@@ -196,6 +196,8 @@ struct AnmManager
     {
         for (i32 i = 0; i < MAX_SURFACES; i++)
         {
+            ForgetSurfaceTexture(this->surfaces[i]);
+            ForgetSurfaceTexture(this->surfacesBis[i]);
             if (this->surfaces[i])
             {
                 SDL_FreeSurface(this->surfaces[i]);
@@ -369,6 +371,15 @@ struct AnmManager
     AnmEntry anmFiles[MAX_ANM_FILES];
     SDL_Surface *surfaces[MAX_SURFACES];
     SDL_Surface *surfacesBis[MAX_SURFACES];
+    // mister: textures kept for surfaces drawn to the back buffer (BindSurfaceTexture)
+    struct SurfaceTexture
+    {
+        SDL_Surface *surface;
+        GfxTextureHandle handle;
+    };
+    SurfaceTexture surfaceTextures[2 * MAX_SURFACES];
+    void BindSurfaceTexture(SDL_Surface *surf);
+    void ForgetSurfaceTexture(SDL_Surface *surf);
     u32 textureWidths[MAX_TEXTURES];
     u32 textureHeights[MAX_TEXTURES];
     u32 texturePitches[MAX_TEXTURES];

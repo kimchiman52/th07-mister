@@ -1,3 +1,5 @@
+#include <cstring>
+#include <cstdlib>
 #include "Supervisor.hpp"
 
 #include <SDL2/SDL.h>
@@ -19,7 +21,6 @@
 #include "MidiOutput.hpp"
 #include "MusicRoom.hpp"
 #include "ResultScreen.hpp"
-#include "Rng.hpp"
 #include "SoundPlayer.hpp"
 #include "TextHelper.hpp"
 #include "ZunResult.hpp"
@@ -27,7 +28,13 @@
 #include "graphics/ZunGraphics.hpp"
 #include "pbg4/Pbg4Archive.hpp"
 
+#ifdef TH07_MISTER
+// mister: the MiSTer pad's buttons by default (a new th07.cfg; the game's Key Config page changes them), as our Touhou 6
+//   port has them: A shot, B bomb, L focus, Start pause, R skip (indices into Controller.cpp's g_DIToSDLButton)
+ControllerMapping g_ControllerMapping = {0, 1, 4, 7, -1, -1, -1, -1, 5};
+#else
 ControllerMapping g_ControllerMapping = {0, 1, 2, 4, -1, -1, -1, -1, 3};
+#endif
 
 u16 g_CurFrameRawInput;
 u16 g_CurFrameGameInput;
@@ -151,6 +158,34 @@ u32 Supervisor::OnUpdate(Supervisor *arg)
     else
     {
         g_CurFrameRawInput |= Controller::GetInput();
+    }
+    // mister: test hooks. Frames are this function's calls from the start.
+    //   TH07_KEYS="F:N:MASK[:P:D],...": buttons (Controller.hpp's TH_BUTTON_* bits, hex) held from frame F for N
+    //     frames; with P and D, held only the first D frames of every P (presses for menus and dialogue)
+    //   TH07_INPUTLOG=1: each change of the buttons the game reads, with the frame
+    {
+        static const char *keyScript = std::getenv("TH07_KEYS");
+        static const bool inputLog = std::getenv("TH07_INPUTLOG") != NULL;
+        static u16 loggedInput;
+        static u32 hookFrame;
+        hookFrame++;
+        for (const char *k = keyScript; k != NULL && *k != '\0';)
+        {
+            unsigned f = 0, n = 0, mask = 0, period = 0, down = 0;
+            int got = std::sscanf(k, "%u:%u:%x:%u:%u", &f, &n, &mask, &period, &down);
+            if (got >= 3 && hookFrame >= f && hookFrame < f + n &&
+                (got < 5 || period == 0 || (hookFrame - f) % period < down))
+            {
+                g_CurFrameRawInput |= (u16)mask;
+            }
+            k = std::strchr(k, ',');
+            k = k != NULL ? k + 1 : NULL;
+        }
+        if (inputLog && g_CurFrameRawInput != loggedInput)
+        {
+            std::fprintf(stderr, "th07 input %u %04x\n", hookFrame, g_CurFrameRawInput);
+            loggedInput = g_CurFrameRawInput;
+        }
     }
     if (arg->wantedState != arg->curState)
     {
@@ -516,6 +551,12 @@ ZunResult Supervisor::AddedCallback(Supervisor *arg)
     arg->renderSkipFrames = 0;
     arg->lastTotalPlayTimeUpdate = SDL_GetTicks64();
     g_Rng.SetSeed(arg->lastTotalPlayTimeUpdate);
+    // mister: TH07_SEED=N (a test hook): the random numbers start from N, not from the clock, so two runs with the
+    //   same TH07_KEYS play the same frames (renderer pictures compared frame by frame)
+    if (std::getenv("TH07_SEED") != NULL)
+    {
+        g_Rng.SetSeed((u16)std::atoi(std::getenv("TH07_SEED")));
+    }
     arg->SetupInput();
     if (!arg->midiOutput)
     {
@@ -984,6 +1025,12 @@ ZunResult Supervisor::LoadConfig(const char *configFilename)
     if (this->cfg.preloadBgm)
     {
         g_GameErrorContext.Log("ＢＧＭをメモリに読み込みます\n");
+    }
+    // mister: TH07_SWAP=0 (the swap does not wait for the display, Gl1Graphics): the game paces itself (its forced
+    //   60 frame mode) without measuring the display first
+    if (std::getenv("TH07_SWAP") != NULL && std::atoi(std::getenv("TH07_SWAP")) == 0)
+    {
+        g_Supervisor.vsyncDisabled = TRUE;
     }
     if (this->cfg.disableVsync)
     {

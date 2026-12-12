@@ -1,6 +1,10 @@
 #include "SoundPlayer.hpp"
 
+#include <SDL2/SDL.h>
+#include <atomic>
 #include <cstdio>
+#include <cstdlib>
+#include <vector>
 
 #include "FileSystem.hpp"
 #include "GameErrorContext.hpp"
@@ -35,6 +39,47 @@ const char *g_SFXList[30] = {
 };
 
 SoundPlayer g_SoundPlayer;
+
+// mister: the sound through SDL's audio (the MiSTer build (TH07_MISTER)'s default; on the PC also by setting
+//   TH07_SDL_AUDIO=1): Pinedra's SDL plays it through the core ("mraudio", 48 kHz S16), which miniaudio's own
+//   backends (ALSA, PulseAudio) cannot reach. miniaudio's engine runs without a device at the rate SDL gives and SDL's
+//   callback pulls its mix, as miniaudio's device thread did. g_AudioUnderruns counts callbacks the engine could not
+//   fill (each a gap in the sound); GameWindow's TH07_FRAMESTATS line prints it.
+std::atomic<u32> g_AudioUnderruns;
+static SDL_AudioDeviceID s_SdlAudioDev;
+static std::vector<f32> s_SdlMix;
+
+static bool UseSdlAudio()
+{
+#ifdef TH07_MISTER
+    return true;
+#else
+    const char *e = std::getenv("TH07_SDL_AUDIO");
+    return e != NULL && e[0] != '0';
+#endif
+}
+
+static void SdlAudioCallback(void *userdata, Uint8 *stream, int len)
+{
+    ma_engine *engine = (ma_engine *)userdata;
+    const ma_uint64 frames = (ma_uint64)len / 4;
+    ma_uint64 got = 0;
+    if (s_SdlMix.size() < frames * 2)
+    {
+        s_SdlMix.resize(frames * 2); // first call only: SDL's buffer size does not change
+    }
+    if (ma_engine_read_pcm_frames(engine, s_SdlMix.data(), frames, &got) != MA_SUCCESS || got < frames)
+    {
+        g_AudioUnderruns++;
+        std::fill(s_SdlMix.begin() + got * 2, s_SdlMix.begin() + frames * 2, 0.0f);
+    }
+    i16 *out = (i16 *)stream;
+    for (ma_uint64 i = 0; i < frames * 2; i++)
+    {
+        f32 v = s_SdlMix[i] * 32768.0f;
+        out[i] = v >= 32767.0f ? 32767 : v <= -32768.0f ? -32768 : (i16)v;
+    }
+}
 
 static ma_result ThBgmDataSource_read(ma_data_source *pDataSource, void *pFramesOut,
                                       ma_uint64 frameCount, ma_uint64 *pFramesRead)
@@ -354,6 +399,40 @@ ZunResult SoundPlayer::InitializeSound()
     }
 
     this->engine = new ma_engine;
+    if (UseSdlAudio())
+    {
+        SDL_InitSubSystem(SDL_INIT_AUDIO);
+        SDL_AudioSpec want = {}, have = {};
+        want.freq = 44100;
+        want.format = AUDIO_S16SYS;
+        want.channels = 2;
+        want.samples = 1024;
+        want.callback = SdlAudioCallback;
+        want.userdata = this->engine;
+        // the rate SDL's device has (the MiSTer's: 48 kHz): miniaudio resamples the game's 44.1 kHz sounds to it
+        s_SdlAudioDev = SDL_OpenAudioDevice(NULL, 0, &want, &have, SDL_AUDIO_ALLOW_FREQUENCY_CHANGE);
+        engineConfig = ma_engine_config_init();
+        engineConfig.noDevice = MA_TRUE;
+        engineConfig.channels = 2;
+        engineConfig.sampleRate = have.freq;
+        if (s_SdlAudioDev == 0 || ma_engine_init(&engineConfig, this->engine) != MA_SUCCESS)
+        {
+            g_GameErrorContext.Log("DirectSound オブジェクトの初期化が失敗したよ\n");
+            std::fprintf(stderr, "th07: no sound: %s\n", SDL_GetError());
+            if (s_SdlAudioDev != 0)
+            {
+                SDL_CloseAudioDevice(s_SdlAudioDev);
+                s_SdlAudioDev = 0;
+            }
+            SAFE_DELETE(this->engine);
+            return ZUN_ERROR;
+        }
+        std::fprintf(stderr, "th07: sound through SDL (%s), %d Hz, %d frames a buffer\n", SDL_GetCurrentAudioDriver(),
+                     have.freq, have.samples);
+        SDL_PauseAudioDevice(s_SdlAudioDev, 0);
+        g_GameErrorContext.Log("DirectSound は正常に初期化されました\n");
+        return ZUN_SUCCESS;
+    }
     this->device = new ma_device;
 
     deviceConfig = ma_device_config_init(ma_device_type_playback);
@@ -431,8 +510,16 @@ ZunResult SoundPlayer::Release()
 
     StopBGM();
 
-    ma_device_uninit(this->device);
-    SAFE_DELETE(this->device);
+    if (s_SdlAudioDev != 0)
+    {
+        SDL_CloseAudioDevice(s_SdlAudioDev);
+        s_SdlAudioDev = 0;
+    }
+    if (this->device)
+    {
+        ma_device_uninit(this->device);
+        SAFE_DELETE(this->device);
+    }
     ma_engine_uninit(this->engine);
     SAFE_DELETE(this->engine);
     for (i = 0; i < ARRAY_SIZE_SIGNED(this->bgmPreloadData); i++)

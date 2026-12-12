@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include "GameManager.hpp"
 
 #include <cstdio>
@@ -520,6 +521,11 @@ ZunResult GameManager::AddedCallback(GameManager *arg)
         }
         arg->ResetRegionsPos();
         arg->globals->currentPower = 0.0f;
+        // mister: TH07_POWER=N (a test hook): a new game starts with that power (128 full)
+        if (std::getenv("TH07_POWER") != NULL)
+        {
+            arg->globals->currentPower = (f32)std::atoi(std::getenv("TH07_POWER"));
+        }
         arg->RegenerateGameIntegrityCsum();
         arg->totalPlayTime = 0;
         arg->globals->guiScore = 0;

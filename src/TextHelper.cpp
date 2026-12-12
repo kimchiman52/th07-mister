@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "TextHelper.hpp"
 
 #include <SDL2/SDL_surface.h>
@@ -9,6 +10,21 @@
 #include "inttypes.hpp"
 
 static TTF_Font *g_Font = nullptr;
+
+// mister: the font. MS Gothic (msgothic.ttc, nonfree, from a Windows install) as upstream, then Noto Sans Mono CJK JP
+//   (face 5 of Noto Sans CJK's collection, NotoSansCJK-Regular.ttc; monospaced with half-width Latin, as MS Gothic
+//   is; OFL, redistributable)
+#define TH07_CJK_FONT_FILENAME "NotoSansCJK-Regular.ttc"
+#define TH07_CJK_FONT_FACE 5
+static TTF_Font *OpenGameFont()
+{
+    TTF_Font *font = TTF_OpenFont("msgothic.ttc", 10);
+    if (font == nullptr)
+    {
+        font = TTF_OpenFontIndex(TH07_CJK_FONT_FILENAME, 10, TH07_CJK_FONT_FACE);
+    }
+    return font;
+}
 
 // stolen from
 // https://stackoverflow.com/questions/3404199/how-to-find-out-the-encoding-of-a-file-c-sharp/3404317#3404317
@@ -211,7 +227,7 @@ ZunResult TextHelper::CreateTextBuffer()
         return ZUN_ERROR;
     }
 
-    g_Font = TTF_OpenFont("msgothic.ttc", 10);
+    g_Font = OpenGameFont();
     if (!g_Font)
     {
         g_GameErrorContext.Log("TTF_OpenFont fail : %s\n", TTF_GetError());
@@ -240,7 +256,7 @@ void TextHelper::RenderTextToTextureBold(i32 xPos, i32 yPos, i32 spriteWidth, i3
 
     if (!g_Font)
     {
-        g_Font = TTF_OpenFont("msgothic.ttc", 10);
+        g_Font = OpenGameFont();
         if (!g_Font)
         {
             g_GameErrorContext.Fatal("TTF_OpenFont fail : %s\n", TTF_GetError());
@@ -250,6 +266,9 @@ void TextHelper::RenderTextToTextureBold(i32 xPos, i32 yPos, i32 spriteWidth, i3
     }
 
     TTF_SetFontSize(g_Font, fontSize);
+    // mister: the text's baseline where MS Gothic's is (its ascent is 0.86 of its size): a font with a taller ascent
+    //   (Noto Sans CJK's is 1.16) is drawn that much higher, else the buffer below cuts off the bottom of its glyphs
+    const i32 baselineShift = std::max(0, TTF_FontAscent(g_Font) - (i32)(fontSize * 0.86f + 0.5f));
 
     char *convStr = string;
     bool needsFree = false;
@@ -303,7 +322,7 @@ void TextHelper::RenderTextToTextureBold(i32 xPos, i32 yPos, i32 spriteWidth, i3
         i32 dy[4] = {2, 2, 0, 4};
         for (i32 i = 0; i < 4; i++)
         {
-            dstRect = {xPos * 2 + dx[i], dy[i], textSurf->w, textSurf->h};
+            dstRect = {xPos * 2 + dx[i], dy[i] - baselineShift, textSurf->w, textSurf->h};
             SDL_BlitSurface(textSurf, NULL, textHelper.buffer, &dstRect);
         }
     }
@@ -313,7 +332,7 @@ void TextHelper::RenderTextToTextureBold(i32 xPos, i32 yPos, i32 spriteWidth, i3
         i32 dy[4] = {2, 2, 1, 3};
         for (i32 i = 0; i < 4; i++)
         {
-            dstRect = {xPos * 2 + dx[i], dy[i], textSurf->w, textSurf->h};
+            dstRect = {xPos * 2 + dx[i], dy[i] - baselineShift, textSurf->w, textSurf->h};
             SDL_BlitSurface(textSurf, NULL, textHelper.buffer, &dstRect);
         }
     }
@@ -322,7 +341,7 @@ void TextHelper::RenderTextToTextureBold(i32 xPos, i32 yPos, i32 spriteWidth, i3
     u8 g = (textColor >> 8) & 0xFF;
     u8 b_col = textColor & 0xFF;
     SDL_SetSurfaceColorMod(textSurf, r, g, b_col);
-    dstRect = {xPos * 2 + 2, 2, textSurf->w, textSurf->h};
+    dstRect = {xPos * 2 + 2, 2 - baselineShift, textSurf->w, textSurf->h};
     SDL_BlitSurface(textSurf, NULL, textHelper.buffer, &dstRect);
 
     SDL_FreeSurface(textSurf);
