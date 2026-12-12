@@ -571,7 +571,17 @@ void Gl1Graphics::ApplyState(bool screenSpace, bool hasTex, bool hasDiffuse, con
     }
     if (glColorArray == 1)
     {
-        gl.glColorPointer(GL_BGRA, GL_UNSIGNED_BYTE, stride, vertices + (screenSpace ? 16 : 12));
+        // the diffuse is D3D's BGRA bytes; swizzled here to RGBA because Pinedra's driver sends array draws with
+        //   GL_BGRA colours down its exact (slow) path (pinedra-driver gl_fast.c, fast_mode)
+        const u8 *src = vertices + (screenSpace ? 16 : 12);
+        rgbaColors.resize(count);
+        for (i32 i = 0; i < count; i++, src += stride)
+        {
+            u32 c;
+            std::memcpy(&c, src, 4);
+            rgbaColors[i] = (c & 0xFF00FF00) | ((c >> 16) & 0xFF) | ((c & 0xFF) << 16);
+        }
+        gl.glColorPointer(4, GL_UNSIGNED_BYTE, 0, rgbaColors.data());
         glVertexColorSet = false;
     }
 

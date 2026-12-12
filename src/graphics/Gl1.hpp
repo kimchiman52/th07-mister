@@ -5,7 +5,7 @@
 //   (blend, depth, viewport, textures) is set at once here, what its shaders read at the draw (matrices, colour ops,
 //   texture argument and factor, alpha test, fog) is set at the draw here. One texture unit is enough:
 //     colour ops      GL_COMBINE: MODULATE / ADD / REPLACE (texture) / REPLACE (argument) for DISABLE
-//     argument        diffuse = the vertex colour (BGRA bytes: GL_ARB_vertex_array_bgra), factor = the env colour,
+//     argument        diffuse = the vertex colour (D3D BGRA bytes, swizzled to RGBA per draw), factor = the env colour,
 //                     TEXTURE (the shader's 1.0) = a white env colour
 //     alpha test      glAlphaFunc(GL_GEQUAL, ref) (the shader discards alpha < ref)
 //     fog             linear, on a fog coordinate (GL_EXT_fog_coord / GL 1.4) that is the shader's: the vertex z for
@@ -111,6 +111,7 @@ class Gl1Graphics : public ZunGraphics
     u32 glVertexColor = 0;
     bool glVertexColorSet = false;
     std::vector<f32> fogCoords;
+    std::vector<u32> rgbaColors;
 
     SDL_GLContext ctx = nullptr;
 
