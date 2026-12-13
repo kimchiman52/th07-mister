@@ -1,0 +1,13 @@
+# ports_setup.txt: what Scripts/kimch_ports_setup.sh (MiSTer menu: Scripts > kimch_ports_setup, the same file in each of
+# sb's port zips) sets up for this game folder. Read by it (bash); see its header for the names.
+FORMAT=1
+NAME="Touhou 7"
+KIND=pinedra
+SETS=(TH07)
+MAIN=MiSTer_TH07
+PROG=th07-mister.sh
+NEEDS="launcher.sh th07-mister.sh th07 MiSTer_TH07"
+OLD_SCRIPTS="th07_setup.sh"
+files_note() {
+    [ -f "$HERE/th07.dat" ] || say "  Still to do: copy your Touhou 7 v1.00b files (th07.dat, thbgm.dat) into games/th07."
+}

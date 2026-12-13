@@ -4,20 +4,21 @@ Touhou 7: Perfect Cherry Blossom for MiSTer (Pinedra Collection) - TEST BUILD
 NEEDS: a MiSTer (DE10-Nano) with Pinedra Collection 20261213c or later installed.
 
 1. UNZIP THIS ONTO THE SD CARD, at its top (where the games, _Ports and Scripts folders are).
-   That puts in: games/th07 (the game), _Ports/Touhou 7.mgl (the menu entry) and Scripts/th07_setup.sh (its setup).
+   That puts in: games/th07 (the game), _Ports/Touhou 7.mgl (the menu entry) and Scripts/kimch_ports_setup.sh (the setup, the same file in each of these ports' zips).
 
 2. ADD YOUR GAME FILES to games/th07/ (from your PC's Touhou 7 v1.00b folder):
        th07.dat  thbgm.dat
    Not needed: the .exe, custom.exe and the rest. No game files are included.
 
-3. ONCE: in the MiSTer menu open Scripts and pick th07_setup. It shows "Touhou 7 is set up"
+3. ONCE: in the MiSTer menu open Scripts and pick ports_setup. It shows "Touhou 7 is set up"
    (press a button to go back). It adds the game's line to the MiSTer ini you use (a copy of the
-   ini is kept beside it) and makes the menu entry.
+   ini is kept beside it) and makes the menu entry. It sets up every port of this series that you
+   unzipped, in one go: one pick for all of them.
 
 4. PLAY: pick _Ports > Touhou 7 in the MiSTer menu.
 
 UPDATING: unzip the newer zip over it (your game files, settings and saves stay), then pick
-Scripts > th07_setup once more. If you switch MiSTer to another ini, pick th07_setup once while that ini is in use.
+Scripts > kimch_ports_setup once more. If you switch MiSTer to another ini, pick kimch_ports_setup once while that ini is in use.
 
 CONTROLS: map your pad once with the MiSTer OSD's "Define buttons" (Shot, Bomb, Focus,
 Skip, Pause and the directions); the OSD's "Button check" shows what the game sees.
