@@ -1,4 +1,5 @@
 #include "AsciiManager.hpp"
+#include "Tate.hpp"
 
 #include <cstdio>
 
@@ -287,9 +288,23 @@ void AsciiManager::DrawStrings()
         charWidth = (f32)this->fontSpacing * string->scale.x;
         if (guiString != string->isGui)
         {
-            guiString = string->isGui;
             g_AnmManager->Flush();
-            if (guiString)
+            // mister: tate (Tate.hpp): isGui 2 is the HUD strips' strings (Gui::DrawGameScene), drawn through the HUD
+            //   region in its portrait-shaped viewport; the others through the playfield's
+            if (Tate::On() && (string->isGui == 2 || guiString == 2))
+            {
+                Tate::Set(string->isGui == 2 ? Tate::HUD : Tate::PLAYFIELD);
+            }
+            guiString = string->isGui;
+            if (guiString == 2)
+            {
+                g_Supervisor.viewport.x = 0;
+                g_Supervisor.viewport.y = 0;
+                g_Supervisor.viewport.width = GAME_WINDOW_HEIGHT;
+                g_Supervisor.viewport.height = GAME_WINDOW_WIDTH;
+                g_Supervisor.gfxDevice->SetViewport(g_Supervisor.viewport);
+            }
+            else if (guiString)
             {
                 g_Supervisor.viewport.x = g_GameManager.arcadeRegionTopLeftPos.x;
                 g_Supervisor.viewport.y = g_GameManager.arcadeRegionTopLeftPos.y;
@@ -335,6 +350,21 @@ void AsciiManager::DrawStrings()
             text++;
         }
     }
+    if (guiString == 2)
+    {
+        // mister: tate's HUD strings last: back to the playfield's map, with the full-screen viewport other strings
+        //   leave
+        g_AnmManager->Flush();
+        Tate::Set(Tate::PLAYFIELD);
+        g_Supervisor.viewport.x = 0;
+        g_Supervisor.viewport.y = 0;
+        g_Supervisor.viewport.width = GAME_WINDOW_WIDTH;
+        g_Supervisor.viewport.height = GAME_WINDOW_HEIGHT;
+        g_Supervisor.gfxDevice->SetViewport(g_Supervisor.viewport);
+    }
+    // mister: tate: the boss markers (the game's, under the playfield at y 472) drawn just inside the playfield's
+    //   bottom edge: the strip below it holds the HUD rows
+    const f32 markerShift = Tate::On() && Tate::Get() == Tate::PLAYFIELD ? -16.0f : 0.0f;
     for (i = 0; i < ARRAY_SIZE_SIGNED(this->bossMarkers); i++)
     {
         if (this->bossMarkers[i].pos.x >= 56.0f && this->bossMarkers[i].pos.x <= 392.0f)
@@ -361,7 +391,9 @@ void AsciiManager::DrawStrings()
                 this->bossMarkers[i].color.bytes.g = 255;
                 this->bossMarkers[i].color.bytes.b = 255;
             }
+            this->bossMarkers[i].pos.y += markerShift;
             g_AnmManager->DrawNoRotation(&this->bossMarkers[i]);
+            this->bossMarkers[i].pos.y -= markerShift;
         }
     }
 }

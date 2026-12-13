@@ -42,6 +42,7 @@ set(SOURCES
     src/SoundPlayer.cpp
     src/Stage.cpp
     src/Supervisor.cpp
+    src/Tate.cpp
     src/TextHelper.cpp
     src/main.cpp
     src/graphics/Gles.cpp

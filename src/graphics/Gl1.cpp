@@ -8,6 +8,7 @@
 #include "AnmManager.hpp"
 #include "GameWindow.hpp"
 #include "Supervisor.hpp"
+#include "Tate.hpp"
 
 #ifndef GL_FOG_COORDINATE_SOURCE
 #define GL_FOG_COORDINATE_SOURCE 0x8450
@@ -51,6 +52,7 @@ bool g_GlStretchesNpotTextures;
     X(void, glMatrixMode, (GLenum))                                                                                  \
     X(void, glMultMatrixf, (const GLfloat *))                                                                        \
     X(void, glReadPixels, (GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, GLvoid *))                                \
+    X(void, glScissor, (GLint, GLint, GLsizei, GLsizei))                                                             \
     X(void, glTexCoordPointer, (GLint, GLenum, GLsizei, const GLvoid *))                                             \
     X(void, glTexEnvfv, (GLenum, GLenum, const GLfloat *))                                                           \
     X(void, glTexEnvi, (GLenum, GLenum, GLint))                                                                      \
@@ -107,6 +109,53 @@ GLenum GlPrimitive(PrimitiveType type, i32 primitiveCount, i32 &vertexCount)
 }
 
 // GlesGraphics' unit quad (its unitQuadVao): drawn by DrawPrimitive with a white diffuse colour
+// mister: tate (Tate.hpp): the projection loaded turned, and the window read as it is (for Tate::ReadPixels)
+void LoadProjection(const GLfloat *m)
+{
+    gl.glMatrixMode(GL_PROJECTION);
+    if (Tate::On())
+    {
+        GLfloat turned[16];
+        Tate::TurnProjection(m, turned);
+        gl.glLoadMatrixf(turned);
+    }
+    else
+    {
+        gl.glLoadMatrixf(m);
+    }
+}
+
+void ReadWindow(i32 x, i32 y, i32 width, i32 height, u8 *pixels)
+{
+    gl.glReadPixels(x, y, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+}
+
+GLfloat g_ClearColor[4]; // the clear colour the game set, for tate's clear
+
+// tate, the FULL region: the bars above and below the turned frame made black before the frame is shown or read (the
+// menus do not clear every frame, and what an earlier frame left there would stay)
+void ClearTateBars()
+{
+    if (!Tate::On() || Tate::Get() != Tate::FULL)
+        return;
+    i32 r[4];
+    Tate::FullFrameRect(r);
+    gl.glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    gl.glEnable(GL_SCISSOR_TEST);
+    if (r[0] > 0)
+    {
+        gl.glScissor(0, 0, r[0], 480);
+        gl.glClear(GL_COLOR_BUFFER_BIT);
+    }
+    if (r[0] + r[2] < 640)
+    {
+        gl.glScissor(r[0] + r[2], 0, 640 - (r[0] + r[2]), 480);
+        gl.glClear(GL_COLOR_BUFFER_BIT);
+    }
+    gl.glDisable(GL_SCISSOR_TEST);
+    gl.glClearColor(g_ClearColor[0], g_ClearColor[1], g_ClearColor[2], g_ClearColor[3]);
+}
+
 const RenderVertexInfo g_UnitQuad[4] = {{{-128.0f, -128.0f, 0.0f}, {0.0f, 0.0f}},
                                         {{128.0f, -128.0f, 0.0f}, {1.0f, 0.0f}},
                                         {{-128.0f, 128.0f, 0.0f}, {0.0f, 1.0f}},
@@ -130,6 +179,7 @@ ZunGraphics *Gl1Graphics::Init()
 
     Gl1Graphics *gfx = new Gl1Graphics;
     gfx->ctx = ctx;
+    Tate::Init();
 
     // TH07_SWAP=N: the swap interval (0: the swap does not wait for the display, vsync off; the game's own timer
     //   paces 60 frames a second then, Supervisor::LoadConfig). Default 1, as GlesGraphics
@@ -243,6 +293,15 @@ void Gl1Graphics::SetViewport(const ZunViewport &viewport)
         matricesDirty = true;
     }
     this->viewport = viewport;
+    if (Tate::On())
+    {
+        // mister: tate: the viewport mapped through the current region (Tate.hpp); the HUD's starts below the window
+        i32 v[4];
+        Tate::MapViewport((i32)viewport.x, 480 - (i32)(viewport.y + viewport.height), (i32)viewport.width,
+                          (i32)viewport.height, v);
+        gl.glViewport(v[0], v[1], v[2], v[3]);
+        return;
+    }
     gl.glViewport(viewport.x, 480 - (viewport.y + viewport.height), viewport.width, viewport.height);
 }
 
@@ -315,7 +374,9 @@ void Gl1Graphics::SetClearDepth(f32 depth)
 
 void Gl1Graphics::SetClearColor(ZunColor color)
 {
-    gl.glClearColor(color.bytes.r / 255.0f, color.bytes.g / 255.0f, color.bytes.b / 255.0f, color.bytes.a / 255.0f);
+    g_ClearColor[0] = color.bytes.r / 255.0f, g_ClearColor[1] = color.bytes.g / 255.0f;
+    g_ClearColor[2] = color.bytes.b / 255.0f, g_ClearColor[3] = color.bytes.a / 255.0f;
+    gl.glClearColor(g_ClearColor[0], g_ClearColor[1], g_ClearColor[2], g_ClearColor[3]);
 }
 
 void Gl1Graphics::SetAlphaTestRef(u8 ref)
@@ -338,7 +399,23 @@ void Gl1Graphics::Clear(u32 clearBits)
             gl.glDepthMask(GL_TRUE);
         }
     }
-    gl.glClear(bits);
+    if (Tate::On() && Tate::Get() == Tate::FULL && (bits & GL_COLOR_BUFFER_BIT))
+    {
+        // mister: tate: the bars above and below the turned frame black, the frame in the game's colour
+        i32 r[4];
+        Tate::FullFrameRect(r);
+        gl.glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+        gl.glClear(GL_COLOR_BUFFER_BIT);
+        gl.glClearColor(g_ClearColor[0], g_ClearColor[1], g_ClearColor[2], g_ClearColor[3]);
+        gl.glScissor(r[0], r[1], r[2], r[3]);
+        gl.glEnable(GL_SCISSOR_TEST);
+        gl.glClear(bits);
+        gl.glDisable(GL_SCISSOR_TEST);
+    }
+    else
+    {
+        gl.glClear(bits);
+    }
     if ((clearBits & CLEAR_DEPTH_BUFFER) && !depthMaskEnabled)
     {
         gl.glDepthMask(GL_FALSE);
@@ -403,7 +480,17 @@ void Gl1Graphics::SetTextureSubImage(i32 xoffset, i32 yoffset, i32 width, i32 he
 
 void Gl1Graphics::ReadPixels(i32 x, i32 y, i32 width, i32 height, void *pixels)
 {
-    gl.glReadPixels(x, 480 - (y + height), width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+    if (Tate::On() && !(x == 0 && y == 0 && width == 640 && height == 480))
+    {
+        // mister: tate: the playfield read back as the untilted frame would have it (the pause menu's picture); the
+        //   whole window (test pictures, the game's snapshot key) is read as it is shown, turned
+        Tate::ReadPixels(x, 480 - (y + height), width, height, (u8 *)pixels, ReadWindow);
+    }
+    else
+    {
+        ClearTateBars();
+        gl.glReadPixels(x, 480 - (y + height), width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+    }
 
     u32 rowSize = width * 4;
     u8 *p = (u8 *)pixels;
@@ -490,15 +577,13 @@ void Gl1Graphics::ApplyState(bool screenSpace, bool hasTex, bool hasDiffuse, con
             proj[12] = -2.0f * vx / vw - 1.0f;
             proj[13] = 1.0f + 2.0f * vy / vh;
             proj[15] = 1.0f;
-            gl.glMatrixMode(GL_PROJECTION);
-            gl.glLoadMatrixf(proj);
+            LoadProjection(proj);
             gl.glMatrixMode(GL_MODELVIEW);
             gl.glLoadIdentity();
         }
         else
         {
-            gl.glMatrixMode(GL_PROJECTION);
-            gl.glLoadMatrixf(&transforms[MATRIX_PROJECTION].m[0][0]);
+            LoadProjection(&transforms[MATRIX_PROJECTION].m[0][0]);
             gl.glMatrixMode(GL_MODELVIEW);
             gl.glLoadMatrixf(&transforms[MATRIX_VIEW].m[0][0]);
             gl.glMultMatrixf(&transforms[MATRIX_MODEL].m[0][0]);
@@ -685,5 +770,6 @@ void Gl1Graphics::DrawPrimitiveUP(PrimitiveType type, i32 primitiveCount, const 
 
 void Gl1Graphics::SwapBuffers()
 {
+    ClearTateBars();
     SDL_GL_SwapWindow(g_GameWindow.window);
 }
