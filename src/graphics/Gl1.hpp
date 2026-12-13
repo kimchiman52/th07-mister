@@ -27,6 +27,9 @@ struct GlCounts
     u64 uploadPixels;
 };
 extern GlCounts g_GlCounts;
+// mister: the GL in use stretches a repeating texture of another size than powers of two to the next ones (Pinedra's
+//   driver, resample_to_pot): set when the renderer starts, from GL_VENDOR
+extern bool g_GlStretchesNpotTextures;
 
 class Gl1Graphics : public ZunGraphics
 {

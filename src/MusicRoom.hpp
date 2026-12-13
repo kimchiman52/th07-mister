@@ -28,6 +28,7 @@ struct MusicRoom
     }
 
     static ZunResult RegisterChain();
+    static void PrerenderAhead();
 
     static ZunResult AddedCallback(MusicRoom *arg);
     static ZunResult DeletedCallback(MusicRoom *arg);

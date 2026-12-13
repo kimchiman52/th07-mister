@@ -20,6 +20,7 @@
 #endif
 
 GlCounts g_GlCounts;
+bool g_GlStretchesNpotTextures;
 
 // The GL 1.x entry points this renderer uses, taken through SDL_GL_GetProcAddress
 #define GL1_FUNCS                                                                                                    \
@@ -152,6 +153,8 @@ ZunGraphics *Gl1Graphics::Init()
     gl.glTexEnvi(GL_TEXTURE_ENV, GL_OPERAND0_ALPHA, GL_SRC_ALPHA);
     gl.glTexEnvi(GL_TEXTURE_ENV, GL_OPERAND1_ALPHA, GL_SRC_ALPHA);
 
+    const char *vendor = (const char *)gl.glGetString(GL_VENDOR);
+    g_GlStretchesNpotTextures = vendor != NULL && std::strcmp(vendor, "Pinedra") == 0;
     Supervisor::DebugPrint("using gl1 rendering: %s, %s\n", (const char *)gl.glGetString(GL_RENDERER),
                            (const char *)gl.glGetString(GL_VERSION));
     return gfx;

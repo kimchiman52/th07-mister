@@ -16,6 +16,7 @@
 #include "FileSystem.hpp"
 #include "GameErrorContext.hpp"
 #include "GameManager.hpp"
+#include "MusicRoom.hpp"
 #include "ReplayManager.hpp"
 #include "ScreenEffect.hpp"
 #include "SoundPlayer.hpp"
@@ -89,9 +90,19 @@ const char *g_MainMenuStrings[8] = {
     "いろいろと終了します",
 };
 
+// mister: frames left before the music room is made ahead (MusicRoom::PrerenderAhead), counted from the title menu's
+//   start: not in its load frame, where its file reads and threads lengthened the load's stall (676 -> 851 ms on the
+//   MiSTer); 0 when done or not asked
+static i32 s_MusicRoomAheadIn;
+
 u32 MainMenu::OnUpdate(MainMenu *arg)
 {
     u32 result;
+
+    if (s_MusicRoomAheadIn > 0 && --s_MusicRoomAheadIn == 0)
+    {
+        MusicRoom::PrerenderAhead();
+    }
 
     switch (arg->menuState)
     {
@@ -2515,6 +2526,7 @@ ZunResult MainMenu::ActualAddedCallback()
     {
         TextHelper::Prerender(line, 15, &descAsk, 1);
     }
+    s_MusicRoomAheadIn = 30;
     return ZUN_SUCCESS;
 }
 
