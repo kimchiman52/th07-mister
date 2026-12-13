@@ -18,6 +18,7 @@
 #include "Supervisor.hpp"
 #include "TextHelper.hpp"
 #include "ZunMath.hpp"
+#include "graphics/Gl1.hpp"
 #include "graphics/ZunGraphics.hpp"
 #include "utils.hpp"
 
@@ -2225,9 +2226,121 @@ void AnmManager::DrawStringFormat2(AnmVm *vm, u32 textColor, u32 outlineType, co
 //   from two threads), the JPEG decode and LoadSurface's two conversions are made on the thread, and LoadSurface takes
 //   the two surfaces when it is asked for the same path (one picture at a time; asked again for the one it has or is
 //   making, nothing is done)
-static AheadThread s_SurfaceAheadThread;
 static std::string s_SurfaceAheadPath;
 static SDL_Surface *s_SurfaceAhead[2];
+static std::vector<u8> s_SurfaceAheadStretched; // the second surface's texels stretched to powers of two (below)
+static i32 s_SurfaceAheadStretchedW, s_SurfaceAheadStretchedH;
+static AheadThread s_SurfaceAheadThread; // after what it fills: destroyed (joined) first
+
+// mister: a surface's texture stretched to powers of two ahead, its surface and its texels: BindSurfaceTexture uploads
+//   these in place of the surface's own
+static SDL_Surface *s_StretchedSurface;
+static std::vector<u8> s_StretchedTexels;
+static i32 s_StretchedW, s_StretchedH;
+
+static i32 NextPowerOfTwo(i32 n)
+{
+    i32 p = 1;
+    while (p < n)
+    {
+        p <<= 1;
+    }
+    return p;
+}
+
+// mister: Pinedra's driver stores a texture of another size than powers of two that repeats (the surfaces' textures,
+//   GL_REPEAT) stretched to the next ones, on the game's thread at its first draw: 640 x 480 to 1024 x 512 took ~40 ms
+//   of the frame on the MiSTer. This is that stretch, the driver's resample_to_pot (pinedra-driver gl_tex.c, its
+//   portable form: bilinear, each weight a multiple of 1 / (2 wp) and 1 / (2 hp), the sum rounded half to even, exact
+//   in integers), made ahead on the read-ahead thread; the texture given at that size is stored as it is, so the
+//   texels the core samples are the same bytes
+static void StretchToPowersOfTwo(const u8 *src, i32 w, i32 h, std::vector<u8> &out, i32 &wpOut, i32 &hpOut)
+{
+    const i32 wp = NextPowerOfTwo(w);
+    const i32 hp = NextPowerOfTwo(h);
+    wpOut = wp;
+    hpOut = hp;
+    out.assign((size_t)wp * hp * 4, 0);
+    i32 ld = 1;
+    i32 le = 1;
+    while ((1 << ld) < 2 * wp)
+    {
+        ld++;
+    }
+    while ((1 << le) < 2 * hp)
+    {
+        le++;
+    }
+    const u32 D = 1u << ld;
+    const u32 E = 1u << le;
+    std::vector<i32> xs((size_t)wp * 2);
+    std::vector<u16> wx((size_t)wp * 2);
+    for (i32 x = 0; x < wp; x++)
+    {
+        const double fx = (x + 0.5) * w / wp - 0.5;
+        i32 x0 = (i32)std::floor(fx);
+        x0 = x0 < w - 1 ? x0 : w - 1;
+        x0 = x0 > 0 ? x0 : 0;
+        const i32 x1 = x0 + 1 < w - 1 ? x0 + 1 : w - 1;
+        double tx = fx - x0;
+        tx = tx < 1.0 ? tx : 1.0;
+        tx = tx > 0.0 ? tx : 0.0;
+        xs[2 * x] = x0 * 4;
+        xs[2 * x + 1] = x1 * 4;
+        wx[2 * x + 1] = (u16)(tx * D);
+        wx[2 * x] = (u16)(D - wx[2 * x + 1]);
+    }
+    std::vector<u32> rows[2] = {std::vector<u32>((size_t)wp * 4), std::vector<u32>((size_t)wp * 4)};
+    i32 have[2] = {-1, -1};
+    const i32 k = ld + le;
+    const u32 half = 1u << (k - 1);
+    const u32 mask = (1u << k) - 1;
+    for (i32 y = 0; y < hp; y++)
+    {
+        const double fy = (y + 0.5) * h / hp - 0.5;
+        i32 y0 = (i32)std::floor(fy);
+        y0 = y0 < h - 1 ? y0 : h - 1;
+        y0 = y0 > 0 ? y0 : 0;
+        const i32 y1 = y0 + 1 < h - 1 ? y0 + 1 : h - 1;
+        double ty = fy - y0;
+        ty = ty < 1.0 ? ty : 1.0;
+        ty = ty > 0.0 ? ty : 0.0;
+        const u32 Y = (u32)(ty * E);
+        const u32 *r[2];
+        const i32 need[2] = {y0, y1};
+        for (i32 i = 0; i < 2; i++)
+        {
+            i32 slot = have[0] == need[i] ? 0 : have[1] == need[i] ? 1 : -1;
+            if (slot < 0)
+            {
+                slot = i == 0 ? (have[0] == y1 ? 1 : 0) : (r[0] == rows[0].data() ? 1 : 0);
+                const u8 *sr = src + (size_t)need[i] * w * 4;
+                u32 *d = rows[slot].data();
+                for (i32 x = 0; x < wp; x++)
+                {
+                    const u8 *p0 = sr + xs[2 * x];
+                    const u8 *p1 = sr + xs[2 * x + 1];
+                    const u32 Xn = wx[2 * x];
+                    const u32 X = wx[2 * x + 1];
+                    d[4 * x] = p0[0] * Xn + p1[0] * X;
+                    d[4 * x + 1] = p0[1] * Xn + p1[1] * X;
+                    d[4 * x + 2] = p0[2] * Xn + p1[2] * X;
+                    d[4 * x + 3] = p0[3] * Xn + p1[3] * X;
+                }
+                have[slot] = need[i];
+            }
+            r[i] = rows[slot].data();
+        }
+        u8 *o = out.data() + (size_t)y * wp * 4;
+        for (i32 i = 0; i < wp * 4; i++)
+        {
+            const u32 N = r[0][i] * (E - Y) + r[1][i] * Y;
+            const u32 v = N >> k;
+            const u32 rem = N & mask;
+            o[i] = (u8)(v + (rem > half || (rem == half && (v & 1))));
+        }
+    }
+}
 
 void AnmManager::PreloadSurface(const char *path)
 {
@@ -2240,6 +2353,7 @@ void AnmManager::PreloadSurface(const char *path)
         s_SurfaceAheadThread.thread.join();
     }
     s_SurfaceAheadPath.clear();
+    s_SurfaceAheadStretched.clear();
     for (SDL_Surface *&surf : s_SurfaceAhead)
     {
         if (surf != NULL)
@@ -2255,7 +2369,8 @@ void AnmManager::PreloadSurface(const char *path)
     }
     const u32 size = g_LastFileSize;
     s_SurfaceAheadPath = path;
-    s_SurfaceAheadThread.thread = std::thread([data, size]() {
+    const bool stretch = g_GlStretchesNpotTextures;
+    s_SurfaceAheadThread.thread = std::thread([data, size, stretch]() {
         SDL_RWops *rw = SDL_RWFromMem(data, size);
         SDL_Surface *surf = IMG_Load_RW(rw, 1);
         free(data);
@@ -2274,6 +2389,14 @@ void AnmManager::PreloadSurface(const char *path)
         {
             SDL_FreeSurface(first);
             return;
+        }
+        // the driver's stretch, where the GL is one that makes it (g_GlStretchesNpotTextures: a PC's samples the
+        // surface's own size)
+        if (stretch && ((second->w & (second->w - 1)) || (second->h & (second->h - 1))) &&
+            second->pitch == second->w * 4)
+        {
+            StretchToPowersOfTwo((const u8 *)second->pixels, second->w, second->h, s_SurfaceAheadStretched,
+                                 s_SurfaceAheadStretchedW, s_SurfaceAheadStretchedH);
         }
         s_SurfaceAhead[0] = first;
         s_SurfaceAhead[1] = second;
@@ -2296,6 +2419,11 @@ ZunResult AnmManager::LoadSurface(i32 surfaceIdx, const char *path)
             this->surfaces[surfaceIdx] = s_SurfaceAhead[0];
             this->surfacesBis[surfaceIdx] = s_SurfaceAhead[1];
             s_SurfaceAhead[0] = s_SurfaceAhead[1] = NULL;
+            s_StretchedSurface = this->surfacesBis[surfaceIdx];
+            s_StretchedTexels.swap(s_SurfaceAheadStretched);
+            s_SurfaceAheadStretched.clear();
+            s_StretchedW = s_SurfaceAheadStretchedW;
+            s_StretchedH = s_SurfaceAheadStretchedH;
             this->surfaceSourceInfo[surfaceIdx].width = this->surfaces[surfaceIdx]->w;
             this->surfaceSourceInfo[surfaceIdx].height = this->surfaces[surfaceIdx]->h;
             return ZUN_SUCCESS;
@@ -2349,7 +2477,18 @@ void AnmManager::BindSurfaceTexture(SDL_Surface *surf)
     }
     GfxTextureHandle tex = g_Supervisor.gfxDevice->CreateTexture();
     g_Supervisor.gfxDevice->BindTexture(tex);
-    g_Supervisor.gfxDevice->SetTextureImage(surf->w, surf->h, PIXEL_RGBA, PIXEL_UNSIGNED_BYTE, surf->pixels);
+    if (surf == s_StretchedSurface && !s_StretchedTexels.empty())
+    {
+        // mister: stretched ahead (StretchToPowersOfTwo), the texture the driver would make of the surface's
+        g_Supervisor.gfxDevice->SetTextureImage(s_StretchedW, s_StretchedH, PIXEL_RGBA, PIXEL_UNSIGNED_BYTE,
+                                                s_StretchedTexels.data());
+    }
+    else
+    {
+        g_Supervisor.gfxDevice->SetTextureImage(surf->w, surf->h, PIXEL_RGBA, PIXEL_UNSIGNED_BYTE, surf->pixels);
+    }
+    s_StretchedSurface = NULL;
+    std::vector<u8>().swap(s_StretchedTexels);
     if (free == nullptr)
     {
         // no room: cannot be (a slot for each of the surfaces that can be alive); the first slot is given up
@@ -2375,6 +2514,11 @@ void AnmManager::ForgetSurfaceTexture(SDL_Surface *surf)
 
 void AnmManager::ReleaseSurface(i32 surfaceIdx)
 {
+    if (this->surfacesBis[surfaceIdx] != NULL && this->surfacesBis[surfaceIdx] == s_StretchedSurface)
+    {
+        s_StretchedSurface = NULL;
+        std::vector<u8>().swap(s_StretchedTexels);
+    }
     ForgetSurfaceTexture(this->surfaces[surfaceIdx]);
     ForgetSurfaceTexture(this->surfacesBis[surfaceIdx]);
     if (this->surfaces[surfaceIdx])
