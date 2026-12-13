@@ -29,10 +29,14 @@ export SDL_VIDEO_GL_DRIVER="$PWD/lib/libGL.so.1"
 # th07-mister.cfg beside it: the settings MiSTer_TH07's OSD writes ("key = value"; a commented line counts for nothing)
 #   vsync = on      TH07_SWAP=1
 #   lines = 240p    PND_240P=1: 240 progressive lines on a 15 kHz display (480i otherwise)
+#                   480i (lines not 240p, analog 15k60 or 15k50): drawn as 240 lines too (PND_240P=1), which the core,
+#                   held at Interlaced by MiSTer_TH07, shows in both fields: half the pixels for the GPU (the 480-line
+#                   frames of stage 1's glow took it over a field's time: 6 hitches -> 0), a slightly softer picture
 #   analog = 15k60  PND_SCAN_HZ=59.94 for the analog output at 15 kHz, 60 Hz (an NTSC set's own rate)
 cfg() { sed -n "s/^[[:blank:]]*$1[[:blank:]]*=[[:blank:]]*\([^[:space:]]*\).*/\1/p" th07-mister.cfg 2>/dev/null | tail -n 1; }
 [ "$(cfg vsync)" = on ] && export TH07_SWAP=1
 [ "$(cfg lines)" = 240p ] && export PND_240P=1
+case "$(cfg analog)" in 15k*) export PND_240P=1 ;; esac
 [ "$(cfg analog)" = 15k60 ] && export PND_SCAN_HZ=59.94
 if [ -f env.txt ]; then
     set -a
