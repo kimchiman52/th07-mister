@@ -1,4 +1,5 @@
 #include "Gui.hpp"
+#include "Tate.hpp"
 
 #include <cstdio>
 
@@ -1374,14 +1375,56 @@ void Gui::DrawGameScene()
     f32 x;
     f32 y;
 
+    // mister: tate (Tate.hpp): the sidebar's rows drawn in the HUD strips above and below the playfield (hud() moves
+    //   each element; it leaves them where they are when tate is off)
+    const bool tate = Tate::On() && Tate::Get() == Tate::PLAYFIELD;
+    auto hud = [tate](f32 x, f32 y, f32 z) {
+        if (tate)
+            Tate::HudPos(&x, &y);
+        return ZunVec3(x, y, z);
+    };
+
     g_AnmManager->Flush();
     g_Supervisor.viewport.x = 0;
     g_Supervisor.viewport.y = 0;
     g_Supervisor.viewport.width = GAME_WINDOW_WIDTH;
     g_Supervisor.viewport.height = GAME_WINDOW_HEIGHT;
+    if (tate)
+    {
+        // a portrait-shaped viewport whose coordinates are the portrait's; the strings go there too (isGui 2)
+        Tate::Set(Tate::HUD);
+        g_Supervisor.viewport.width = GAME_WINDOW_HEIGHT;
+        g_Supervisor.viewport.height = GAME_WINDOW_WIDTH;
+        g_AsciiManager.isGui = 2;
+    }
     g_Supervisor.gfxDevice->SetViewport(g_Supervisor.viewport);
     vm = &this->impl->vms0[12];
-    if (g_Supervisor.cfg.redrawEveryFrame || vm->currentInstruction ||
+    if (tate)
+    {
+        // every frame: the background tile in the strips only (24 lines above the playfield, 56 below), the labels
+        // in their places; no frame, no logo, no backgrounds under the values (the strips are drawn anew)
+        for (x = 0.0f; x < 480.0f; x += 32.0f)
+        {
+            vm->pos = ZunVec3(x, -8.0f, 0.49f);
+            g_AnmManager->DrawNoRotation(vm);
+            vm->pos = ZunVec3(x, 584.0f, 0.49f);
+            g_AnmManager->DrawNoRotation(vm);
+            vm->pos = ZunVec3(x, 616.0f, 0.49f);
+            g_AnmManager->DrawNoRotation(vm);
+        }
+        for (i = 0; i < 7; i++)
+        {
+            AnmVm label = this->impl->vms0[2 + i];
+            Tate::HudLabelPos(i, &label.pos.x, &label.pos.y);
+            g_AnmManager->DrawNoRotation(&label);
+        }
+        this->lifeDisplayUpdateFrames = 2;
+        this->bombDisplayUpdateFrames = 2;
+        this->grazeDisplayUpdateFrames = 2;
+        this->pointDisplayUpdateFrames = 2;
+        this->powerDisplayUpdateFrames = 2;
+    }
+    else if (g_Supervisor.cfg.redrawEveryFrame || vm->currentInstruction ||
         g_Supervisor.renderSkipFrames != 0)
     {
         for (y = 0.0f; y < 464.0f; y = y + 32.0f)
@@ -1420,7 +1463,7 @@ void Gui::DrawGameScene()
         this->pointDisplayUpdateFrames = 2;
         this->powerDisplayUpdateFrames = 2;
     }
-    if (!g_Supervisor.cfg.disableItemDrawAroundPlayfield)
+    if (!g_Supervisor.cfg.disableItemDrawAroundPlayfield && !tate)
     {
         vm = &this->impl->vms0[13];
         x = 496.0f;
@@ -1461,7 +1504,7 @@ void Gui::DrawGameScene()
         vm = &this->impl->vms0[9];
         for (i = 0, x = 496.0f; i < (i32)g_GameManager.globals->livesRemaining; i++, x += 16.0f)
         {
-            vm->pos = ZunVec3(x, 96.0f, 0.46f);
+            vm->pos = hud(x, 96.0f, 0.46f);
             g_AnmManager->DrawNoRotation(vm);
         }
     }
@@ -1470,19 +1513,17 @@ void Gui::DrawGameScene()
         vm = &this->impl->vms0[10];
         for (i = 0, x = 496.0f; i < (i32)g_GameManager.globals->bombsRemaining; i++, x += 16.0f)
         {
-            vm->pos = ZunVec3(x, 112.0f, 0.46f);
+            vm->pos = hud(x, 112.0f, 0.46f);
             g_AnmManager->DrawNoRotation(vm);
         }
     }
     vm = &this->impl->vms0[13];
-    for (x = 32.0f; x < 368.0f; x = x + 128.0f)
+    for (x = 32.0f; x < 368.0f && !tate; x = x + 128.0f)
     {
         vm->pos = ZunVec3(x, 464.0f, 0.49f);
         g_AnmManager->DrawNoRotation(vm);
     }
-    textDrawPos.x = 496.0f;
-    textDrawPos.y = 64.0f;
-    textDrawPos.z = 0.0f;
+    textDrawPos = hud(496.0f, 64.0f, 0.0f);
     if (g_GameManager.globals->guiScore < 100000000)
     {
         AsciiManager::AddFormatText(&g_AsciiManager, &textDrawPos, "%.8d",
@@ -1503,7 +1544,7 @@ void Gui::DrawGameScene()
         g_AsciiManager.scale.x = 1.0f;
         g_AsciiManager.scale.y = 1.0f;
     }
-    textDrawPos = ZunVec3(496.0f, 48.0f, 0.0f);
+    textDrawPos = hud(496.0f, 48.0f, 0.0f);
     if (g_GameManager.globals->highScore < 100000000)
     {
         AsciiManager::AddFormatText(&g_AsciiManager, &textDrawPos, "%.8d",
@@ -1526,13 +1567,13 @@ void Gui::DrawGameScene()
     }
     if (this->grazeDisplayUpdateFrames != 0 || g_Supervisor.cfg.disableItemDrawAroundPlayfield)
     {
-        textDrawPos = ZunVec3(496.0f, 160.0f, 0.0f);
+        textDrawPos = hud(496.0f, 160.0f, 0.0f);
         AsciiManager::AddFormatText(&g_AsciiManager, &textDrawPos, "%d",
                                     g_GameManager.globals->grazeInTotal);
     }
     if (this->pointDisplayUpdateFrames != 0 || g_Supervisor.cfg.disableItemDrawAroundPlayfield)
     {
-        textDrawPos = ZunVec3(496.0f, 176.0f, 0.0f);
+        textDrawPos = hud(496.0f, 176.0f, 0.0f);
         AsciiManager::AddFormatText(&g_AsciiManager, &textDrawPos, "%d/%d",
                                     g_GameManager.globals->pointItemsCollectedForExtend,
                                     g_GameManager.globals->nextNeededPointItemsForExtend);
@@ -1544,12 +1585,13 @@ void Gui::DrawGameScene()
 
         if (g_GameManager.GetPower() > 0)
         {
-            powerBarVerts[0].pos = ZunVec3(496.0f, 144.0f, 0.1f);
+            const ZunVec3 barPos = hud(496.0f, 144.0f, 0.1f);
+            powerBarVerts[0].pos = ZunVec3(barPos.x, barPos.y, 0.1f);
             powerBarVerts[1].pos =
-                ZunVec3((f32)(g_GameManager.GetPower() + 496) + 0.0f, 144.0f, 0.1f);
-            powerBarVerts[2].pos = ZunVec3(496.0f, 160.0f, 0.1f);
+                ZunVec3((f32)g_GameManager.GetPower() + barPos.x + 0.0f, barPos.y, 0.1f);
+            powerBarVerts[2].pos = ZunVec3(barPos.x, barPos.y + 16.0f, 0.1f);
             powerBarVerts[3].pos =
-                ZunVec3((f32)(g_GameManager.GetPower() + 496) + 0.0f, 160.0f, 0.1f);
+                ZunVec3((f32)g_GameManager.GetPower() + barPos.x + 0.0f, barPos.y + 16.0f, 0.1f);
             powerBarVerts[0].diffuse.color = powerBarVerts[2].diffuse.color = 0xe0e0e0ff;
             powerBarVerts[1].diffuse.color = powerBarVerts[3].diffuse.color = 0x80e0e0ff;
 
@@ -1574,12 +1616,12 @@ void Gui::DrawGameScene()
         ZunVec3 pos;
         if (g_GameManager.GetPower() < 128)
         {
-            pos = ZunVec3(496.0f, 144.0f, 0.0f);
+            pos = hud(496.0f, 144.0f, 0.0f);
             AsciiManager::AddFormatText(&g_AsciiManager, &pos, "%d", g_GameManager.GetPower());
         }
         else
         {
-            pos = ZunVec3(496.0f, 144.0f, 0.0f);
+            pos = hud(496.0f, 144.0f, 0.0f);
             AsciiManager::AddFormatText(&g_AsciiManager, &pos, "MAX");
         }
     }
@@ -1598,6 +1640,16 @@ void Gui::DrawGameScene()
     if (this->grazeDisplayUpdateFrames != 0)
     {
         this->grazeDisplayUpdateFrames--;
+    }
+    if (tate)
+    {
+        // back to the playfield's map, with the full-screen viewport the code after this expects
+        g_AnmManager->Flush();
+        g_AsciiManager.isGui = FALSE;
+        Tate::Set(Tate::PLAYFIELD);
+        g_Supervisor.viewport.width = GAME_WINDOW_WIDTH;
+        g_Supervisor.viewport.height = GAME_WINDOW_HEIGHT;
+        g_Supervisor.gfxDevice->SetViewport(g_Supervisor.viewport);
     }
 }
 

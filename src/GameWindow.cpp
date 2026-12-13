@@ -1,4 +1,5 @@
 #include "GameWindow.hpp"
+#include "Tate.hpp"
 
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_video.h>
@@ -227,6 +228,7 @@ RenderResult GameWindow::Render()
         u64 statsT0 = StatsNow();
         if ((i32)g_Supervisor.cfg.frameskipConfig <= (i32)this->curFrame)
         {
+            Tate::BeginFrame();
             g_AnmManager->ResetVertexBuffer();
             g_Supervisor.fogEnabled = 255;
             g_Supervisor.DisableFog();
