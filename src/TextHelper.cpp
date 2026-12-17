@@ -23,10 +23,10 @@ static void StopAheadThread();
 static i32 g_FontSize = 0; // the size g_Font is set to (0: not set since it was opened)
 
 // mister: the font. MS Gothic (msgothic.ttc, nonfree, from a Windows install) as upstream, then Noto Sans Mono CJK JP
-//   (face 5 of Noto Sans CJK's collection, NotoSansCJK-Regular.ttc; monospaced with half-width Latin, as MS Gothic
-//   is; OFL, redistributable)
-#define TH07_CJK_FONT_FILENAME "NotoSansCJK-Regular.ttc"
-#define TH07_CJK_FONT_FACE 5
+//   (face 5 of Noto Sans CJK's collection NotoSansCJK-Regular.ttc, as its own file: mister/ttcface.py; monospaced with
+//   half-width Latin, as MS Gothic is; OFL, redistributable)
+#define TH07_CJK_FONT_FILENAME "NotoSansMonoCJKjp-Regular.otf"
+#define TH07_CJK_FONT_FACE 0
 static TTF_Font *OpenGameFont()
 {
     TTF_Font *font = TTF_OpenFont("msgothic.ttc", 10);
