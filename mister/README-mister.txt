@@ -9,11 +9,11 @@ No game files are included: the port runs on the files of the game you own.
    That puts in: games/th07 (the game), _Ports/Touhou 7.mgl (the menu entry) and
    Scripts/kimch_ports_setup.sh (the setup, the same file in each of kimchiman52's port zips).
 
-2. ADD YOUR GAME FILES to games/th07/, from your PC's Touhou 7 v1.00b folder. Copy the files as
-   they are; there is no folder to make by hand.
-   required:  th07.dat    the game itself
-              thbgm.dat   the music
-   Not needed: th07.exe, custom.exe and the rest.
+2. ADD YOUR GAME FILES. You need Touhou 7 version 1.00b.
+   From that game's folder on your PC, copy into games/th07:
+     th07.dat     the game itself
+     thbgm.dat    the music
+   Nothing else is needed (not th07.exe or custom.exe).
 
 3. ONCE: in the MiSTer menu open Scripts and pick kimch_ports_setup. It shows "Touhou 7 is set up"
    (press a button to go back). It adds the game's line to the MiSTer ini you use (a copy of the
