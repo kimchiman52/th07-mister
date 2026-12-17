@@ -32,4 +32,3 @@ CREDITS AND LICENCES (games/th07/licenses/THIRD-PARTY.txt names each part, its l
   MiSTer_TH07 is a modified MiSTer Main (MiSTer-devel/Main_MiSTer), AGPL 3.0; its source is in
   games/th07/licenses/agpl. libGL.so.1 is the Pinedra GPU driver (LGPL 3.0); SDL2, SDL2_image and
   SDL2_ttf are zlib; FreeType is under the FreeType License; the font is Noto Sans CJK (SIL OFL 1.1).
-Touhou Project is (c) Team Shanghai Alice; this port is not made or endorsed by them.
