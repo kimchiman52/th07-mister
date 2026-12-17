@@ -9,9 +9,9 @@
 # (pinedra_shot.py) that many seconds in.
 # Env: LANE, HERE (lane folder: log + outputs), BIN (the ARM build), FW (fieldwatch ARM build), RUN (output tag),
 # RUNS (kinds: off = TH07_TATE unset, right / left = TH07_TATE), SECS (each run's length), SHOTS, PSHOT.
-M=/home/kimch/Developer/mbaacc-decomp/scratch/mister/ms.sh
+M=${MS:-$HOME/Developer/mbaacc-decomp/scratch/mister/ms.sh}
 T=/media/fat/mbaacc-test; K=/media/fat/th07-test; G=/media/fat/games/th07; LANE=${LANE:-th07Tate}
-HERE=${HERE:-/home/kimch/Developer/th07/scratch/lane-$LANE}; LOG=$HERE/PROGRESS.log
+HERE=${HERE:-$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)/../scratch/lane-$LANE}; LOG=$HERE/PROGRESS.log
 BIN=${BIN:-$(cd "$(dirname "$0")/../.." && pwd)/build/mister/th07}; FW=${FW:-$HERE/tools/fieldwatch}
 RUN=${RUN:-run}; RUNS=${RUNS:-off right}; SECS=${SECS:-100}; SHOTS=${SHOTS:-3000}
 give() {

@@ -1,3 +1,13 @@
+## Touhou 7 for MiSTer (branch `mister`)
+
+This branch is a MiSTer (DE10-Nano) port of the Touhou 7 decompilation's portable port, drawn by the Pinedra GPU core
+(Pinedra Collection). It is built on the work of the Touhou 7 decompilation by some100 and its contributors
+([some100/th07](https://github.com/some100/th07), CC0) and keeps its licence. The MiSTer part lives in `mister/`:
+`mister/mkzip.sh` builds the release zip (what goes in: `mister/zip.txt`), `mister/README-mister.txt` is the player's
+install guide and `mister/RELEASE_NOTES.md` the release's notes. `mister/agpl/` (the game's MiSTer main program, a
+modified MiSTer Main) is AGPL 3.0. No game data is in this repository: players use their own Touhou 7 v1.00b files.
+Touhou Project is (c) Team Shanghai Alice; this port is not made or endorsed by them.
+
 # th07
 
 A cross-platform port of 東方妖々夢　～ Perfect Cherry Blossom 1.00b by Team Shanghai Alice using SDL2 and OpenGL ES.
