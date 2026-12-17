@@ -8,6 +8,18 @@ MAIN=MiSTer_TH07
 PROG=th07-mister.sh
 NEEDS="launcher.sh th07-mister.sh th07 MiSTer_TH07"
 OLD_SCRIPTS="th07_setup.sh"
+# the player's game files: Touhou 7 v1.00b's th07.dat and thbgm.dat (md5s of v1.00b's, a check only)
 files_note() {
-    [ -f "$HERE/th07.dat" ] || say "  Still to do: copy your Touhou 7 v1.00b files (th07.dat, thbgm.dat) into games/th07."
+    local f m bad= miss=
+    if [ ! -f "$HERE/th07.dat" ] && [ ! -f "$HERE/thbgm.dat" ]; then
+        say "  Still to do: copy your Touhou 7 v1.00b files (th07.dat, thbgm.dat) into games/th07."
+        return
+    fi
+    for f in "th07.dat 76e474b35c3f5758119c4d61c9738055" "thbgm.dat 722559169afa5ab31bd2fbf21fc0851c"; do
+        set -- $f
+        m=$(md5sum "$HERE/$1" 2> /dev/null | cut -c1-32)
+        if [ -z "$m" ]; then miss="$miss $1"; elif [ "$m" != "$2" ]; then bad="$bad $1"; fi
+    done
+    [ -z "$miss" ] || say "  Still to do: copy$miss from your Touhou 7 v1.00b folder into games/th07."
+    [ -z "$bad" ] || say "  Check your game files:$bad: not the Touhou 7 v1.00b files this port is made for (it may not run with them). Copy them from a v1.00b install."
 }
