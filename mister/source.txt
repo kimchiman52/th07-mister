@@ -1,0 +1,105 @@
+# mister/source.txt: what mister/mkzip.sh puts into th07-mister-<VERSION>-source.zip (git archive of these paths at the
+# tree's commit), one path a line (a folder: all of it): the source of the zip's two programs, the scripts that build
+# them and their licences, nothing else. mkzip.sh builds the zip's th07 from this source zip unpacked, so a file the build
+# needs and this list leaves out stops mkzip.
+# the repository's README and licence (CC0 1.0)
+README.md
+LICENSE
+# the licences and notices of the zip's parts (THIRD-PARTY.txt)
+mister/licences
+# the build of th07: mister/deps-arm.sh (its libraries), mister/build-arm.sh (the program) with mister/Makefile
+mister/deps-arm.sh
+mister/build-arm.sh
+mister/Makefile
+# MiSTer_TH07 (AGPL 3.0): mister/agpl/build-main.sh, the Main_MiSTer commit it builds on and the change to it
+mister/agpl/LICENSE
+mister/agpl/NOTICE.md
+mister/agpl/UPSTREAM
+mister/agpl/build-main.sh
+mister/agpl/main
+# the files of src/ the build reads (the compiler's dependency lists of build/mister/obj, and the Makefile's own)
+src/AnmIdx.hpp
+src/AnmManager.cpp
+src/AnmManager.hpp
+src/AnmVm.cpp
+src/AnmVm.hpp
+src/AsciiManager.cpp
+src/AsciiManager.hpp
+src/BombData.cpp
+src/BombData.hpp
+src/BulletManager.cpp
+src/BulletManager.hpp
+src/Chain.cpp
+src/Chain.hpp
+src/Controller.cpp
+src/Controller.hpp
+src/EclManager.cpp
+src/EclManager.hpp
+src/EffectManager.cpp
+src/EffectManager.hpp
+src/Ending.cpp
+src/Ending.hpp
+src/EnemyEclInstr.cpp
+src/EnemyEclInstr.hpp
+src/EnemyManager.cpp
+src/EnemyManager.hpp
+src/FieldLock.cpp
+src/FieldLock.hpp
+src/FileSystem.cpp
+src/FileSystem.hpp
+src/GameErrorContext.cpp
+src/GameErrorContext.hpp
+src/GameManager.cpp
+src/GameManager.hpp
+src/GameWindow.cpp
+src/GameWindow.hpp
+src/Gui.cpp
+src/Gui.hpp
+src/ItemManager.cpp
+src/ItemManager.hpp
+src/MainMenu.cpp
+src/MainMenu.hpp
+src/MidiOutput.cpp
+src/MidiOutput.hpp
+src/MusicRoom.cpp
+src/MusicRoom.hpp
+src/Player.cpp
+src/Player.hpp
+src/ReplayManager.cpp
+src/ReplayManager.hpp
+src/ResultScreen.cpp
+src/ResultScreen.hpp
+src/Rng.cpp
+src/Rng.hpp
+src/ScreenEffect.cpp
+src/ScreenEffect.hpp
+src/SoundPlayer.cpp
+src/SoundPlayer.hpp
+src/Stage.cpp
+src/Stage.hpp
+src/Supervisor.cpp
+src/Supervisor.hpp
+src/Tate.cpp
+src/Tate.hpp
+src/TextHelper.cpp
+src/TextHelper.hpp
+src/ZunBool.hpp
+src/ZunColor.hpp
+src/ZunMath.hpp
+src/ZunResult.hpp
+src/ZunTimer.hpp
+src/dxutil.hpp
+src/graphics/Gl1.cpp
+src/graphics/Gl1.hpp
+src/graphics/ZunGraphics.hpp
+src/inttypes.hpp
+src/main.cpp
+src/miniaudio.h
+src/pbg4/Lzss.cpp
+src/pbg4/Lzss.hpp
+src/pbg4/Pbg4Archive.cpp
+src/pbg4/Pbg4Archive.hpp
+src/pbg4/Pbg4File.cpp
+src/pbg4/Pbg4File.hpp
+src/utils.cpp
+src/utils.hpp
