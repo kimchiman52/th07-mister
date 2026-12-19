@@ -4,6 +4,13 @@ The first public release of Touhou 7: Perfect Cherry Blossom on the MiSTer (DE10
 core (Pinedra Collection). It is the Touhou 7 decompilation's portable port, with a fixed-function OpenGL renderer of
 its own for Pinedra, built for the MiSTer's ARM.
 
+## New in 0.1.1
+
+- A package for Pinedra Collection beside the zip, th07-mister-@VERSION@.tar.gz: Pinedra Collection installs it
+  with its own setup (Scripts/th07_setup.sh), MiSTer_TH07 at the card's top. The zip installs as before.
+- Scripts > kimch_ports_setup: Pinedra Collection's setup can run it for one port and also writes the section into
+  MiSTer.ini when MiSTer uses another ini.
+
 ## What works
 
 - The game from your own v1.00b files: its renderer draws all eight stages (1 to 6, Extra, Phantasm) as the
