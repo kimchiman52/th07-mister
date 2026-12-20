@@ -12,6 +12,9 @@ its own for Pinedra, built for the MiSTer's ARM.
   bombing).
 - Music from thbgm.dat, and the sound effects.
 - Japanese text in the Noto Sans CJK font.
+- OSD "Language": Japanese (the game as it is), English, Korean, Chinese, French or Spanish text from the thpatch
+  community translations (dialogue, names, titles, endings, music room), switched while the game runs. The
+  translations are the work of the Touhou Patch Center contributors (thpatch.net): licenses/Translations-thpatch.txt.
 - The MiSTer pad as the game's controller ("Define buttons", "Button check" on the OSD), and a keyboard.
 - CRT output: 480i and 240p at 15 kHz, run at the analog output's 59.94 Hz with frames paced to the CRT's fields.
 - Turned screen (tate) for a monitor on its side: OSD "Orientation" normal / ccw / cw.
