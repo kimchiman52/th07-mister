@@ -5,6 +5,7 @@
 #include <cstring>
 #include <deque>
 #include <mutex>
+#include <pthread.h>
 #include <string>
 #include <thread>
 #include <vector>
@@ -27,8 +28,18 @@ static i32 g_FontSize = 0; // the size g_Font is set to (0: not set since it was
 //   half-width Latin, as MS Gothic is; OFL, redistributable)
 #define TH07_CJK_FONT_FILENAME "NotoSansMonoCJKjp-Regular.otf"
 #define TH07_CJK_FONT_FACE 0
+// mister: FreeType's library (one, SDL_ttf's) may open and close faces on one thread at a time (FT_New_Face /
+//   FT_Done_Face; drawing with a face is safe on its own thread): every TTF_Init, TTF_OpenFont*, TTF_CloseFont and
+//   TTF_Quit in the program, ours and the translations' (Lang), is made under this lock
+std::mutex &TextHelper::FontMutex()
+{
+    static std::mutex m;
+    return m;
+}
+
 static TTF_Font *OpenGameFont()
 {
+    std::lock_guard<std::mutex> lock(TextHelper::FontMutex());
     TTF_Font *font = TTF_OpenFont("msgothic.ttc", 10);
     if (font == nullptr)
     {
@@ -263,10 +274,13 @@ bool TextHelper::CopyTextToTexture(i32 yPos, i32 spriteWidth, i32 spriteHeight, 
 
 ZunResult TextHelper::CreateTextBuffer()
 {
-    if (TTF_Init() < 0)
     {
-        g_GameErrorContext.Log("TTF_Init fail : %s\n", TTF_GetError());
-        return ZUN_ERROR;
+        std::lock_guard<std::mutex> lock(FontMutex());
+        if (TTF_Init() < 0)
+        {
+            g_GameErrorContext.Log("TTF_Init fail : %s\n", TTF_GetError());
+            return ZUN_ERROR;
+        }
     }
 
     g_Font = OpenGameFont();
@@ -283,6 +297,7 @@ ZunResult TextHelper::CreateTextBuffer()
 void TextHelper::ReleaseTextBuffer()
 {
     StopAheadThread();
+    std::lock_guard<std::mutex> lock(FontMutex());
     TTF_CloseFont(g_Font);
     g_Font = nullptr;
     TTF_Quit();
@@ -430,7 +445,8 @@ static SDL_Surface *RenderTextSurface(TTF_Font *font, const char *string)
 //   uploads them.
 struct ComposeBuffers
 {
-    std::vector<u32> buffer = std::vector<u32>(1024 * 64); // all 0 between strings
+    i32 stride = 1024; // the buffer's width (the translations' own: wider)
+    std::vector<u32> buffer = std::vector<u32>((size_t)stride * 64); // all 0 between strings
     std::vector<u32> out;
 };
 static const u32 *ComposeFast(ComposeBuffers &cb, SDL_Surface *textSurf, i32 xPos, i32 baselineShift, i32 spriteWidth,
@@ -462,6 +478,7 @@ static TTF_Font *s_AheadFont;
 
 static void AheadThread()
 {
+    pthread_setname_np(pthread_self(), "th07-text"); // its name in /proc (board probes)
     i32 fontSize = 0;
     std::unique_lock<std::mutex> lock(s_AheadMutex);
     for (;;)
@@ -591,6 +608,7 @@ static void StopAheadThread()
     s_Ahead.clear();
     if (s_AheadFont != NULL)
     {
+        std::lock_guard<std::mutex> lock(TextHelper::FontMutex());
         TTF_CloseFont(s_AheadFont);
         s_AheadFont = NULL;
     }
@@ -896,7 +914,7 @@ static const u32 *ComposeFast(ComposeBuffers &cb, SDL_Surface *textSurf, i32 xPo
                               i32 spriteHeight, i32 fontHeight, i32 fontWidth, u32 textColor, u32 outlineType)
 {
     const i32 dWidth = spriteWidth * 2, dHeight = fontHeight * 2 + 6;
-    if (dWidth > 1024 || dHeight > 64 || fontWidth != fontHeight || fontWidth > spriteHeight)
+    if (dWidth > cb.stride || dHeight > 64 || fontWidth != fontHeight || fontWidth > spriteHeight)
     {
         return NULL;
     }
@@ -908,7 +926,7 @@ static const u32 *ComposeFast(ComposeBuffers &cb, SDL_Surface *textSurf, i32 xPo
     std::vector<u32> &s_Out = cb.out;
     s_Out.resize((size_t)spriteWidth * fontWidth);
     SDL_Surface *view =
-        SDL_CreateRGBSurfaceWithFormatFrom(s_Buffer.data(), dWidth, dHeight, 32, 1024 * 4, SDL_PIXELFORMAT_RGBA32);
+        SDL_CreateRGBSurfaceWithFormatFrom(s_Buffer.data(), dWidth, dHeight, 32, cb.stride * 4, SDL_PIXELFORMAT_RGBA32);
     if (view == NULL)
     {
         return NULL;
@@ -961,12 +979,12 @@ static const u32 *ComposeFast(ComposeBuffers &cb, SDL_Surface *textSurf, i32 xPo
     }
     else
     {
-        Halve((const u8 *)s_Buffer.data(), 1024 * 4, (u8 *)s_Out.data(), spriteWidth * 4, spriteWidth, fontWidth,
+        Halve((const u8 *)s_Buffer.data(), cb.stride * 4, (u8 *)s_Out.data(), spriteWidth * 4, spriteWidth, fontWidth,
               variant);
     }
     for (i32 y = y0; y < y1; y++)
     {
-        std::memset(&s_Buffer[(size_t)y * 1024 + x0], 0, (size_t)(x1 - x0) * 4);
+        std::memset(&s_Buffer[(size_t)y * cb.stride + x0], 0, (size_t)(x1 - x0) * 4);
     }
     SDL_FreeSurface(view);
     return s_Out.data();
@@ -1106,6 +1124,26 @@ void TextHelper::RenderTextToTextureBold(i32 xPos, i32 yPos, i32 spriteWidth, i3
                      (s_ProfMark[4] - s_ProfMark[3]) * f, (s_ProfMark[4] - s_ProfMark[0]) * f, spriteWidth * 2,
                      fontHeight * 2 + 6, ahead, xPos, yPos, spriteHeight, fontWidth, textColor, outlineType);
     }
+}
+
+bool TextHelper::ComposeWhite(SDL_Surface *white, i32 xPos, i32 baselineShift, i32 spriteWidth, i32 fontHeight,
+                              i32 fontWidth, u32 textColor, u32 outlineType, std::vector<u32> &out)
+{
+    // a buffer of its own, wide enough for a 640 px sprite (the screen's width)
+    static thread_local ComposeBuffers s_Buffers = [] {
+        ComposeBuffers b;
+        b.stride = 1280;
+        b.buffer.assign((size_t)b.stride * 64, 0);
+        return b;
+    }();
+    const u32 *px = ComposeFast(s_Buffers, white, xPos, baselineShift, spriteWidth, 256, fontHeight, fontWidth, textColor,
+                                outlineType);
+    if (px == NULL)
+    {
+        return false;
+    }
+    out.assign(px, px + (size_t)spriteWidth * fontWidth);
+    return true;
 }
 
 i32 TextHelper::GetLogicalStringWidth(const char *str)

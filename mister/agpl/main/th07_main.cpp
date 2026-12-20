@@ -2,13 +2,15 @@
 // gives it, "TH07"; MiSTer.ini's section for that name says main=<this program>). Main_MiSTer as it is, started the
 // same way, starting the game itself at its start (launcher.sh --core, launcher_start), and things of its own, taken from the
 // MBAACC port's MiSTer_MBAACC (port/mister/agpl/main/mbaacc_main.cpp):
-//   the core page's lines: Button check first, Orientation below it, then the core's own lines (Pinedra's: its Video
+//   the core page's lines: Button check first, Orientation and Language below it, then the core's own lines (Pinedra's: its Video
 //     page, where "Vsync" follows the core's "VSync follows"), and "Restart" on the last line above exit, which loads
 //     the core again as it was: the game starts anew;
 //   the game's settings, changed in place on their lines as the core's options are (A and + step on, - back):
-//     Orientation (normal, ccw or cw: turned left or right for a monitor on its side: the game's tate layout) and Vsync
-//     (on or off), written to th07-mister.cfg beside this program, which the start script (th07-mister.sh) reads as the
-//     game starts: they apply at the next start (Restart);
+//     Orientation (normal, ccw or cw: turned left or right for a monitor on its side: the game's tate layout), Language
+//     (Japanese, English, Korean, Chinese, French or Spanish: the game's text) and Vsync (on or off), written to
+//     th07-mister.cfg beside this program, which the start script (th07-mister.sh) reads as the game starts:
+//     Orientation and Vsync apply at the next start (Restart); Language at once (the game looks at the file about once
+//     a second while it runs; a text already on screen stays as it is);
 //   the lines on a 15 kHz CRT: the Pinedra core's own OSD option "15 kHz lines" (its status bits [4:3]: 0 Auto,
 //     1 Interlaced, 2 Progressive) is the setting. Changed on the core's Video page it is written into the file's
 //     lines key (Interlaced 480i, Progressive 240p; Auto writes nothing), which the start script turns into PND_240P
@@ -161,6 +163,30 @@ int screen_act(int, int key)
 	int i = screen_now();
 	i = key == MENU_KEY_LEFT ? (i + 2) % 3 : (i + 1) % 3;
 	settings_save("screen", kScreens[i][0]);
+	return MENU_EXTRA_DRAW;
+}
+
+// the line "Language": the game's text in Japanese (the game as it is) or a translation (thpatch's, the zip's lang/
+// folder); the file's language key. The running game takes a change up within a second, each kind of text at its next
+// load (src/Lang.cpp Poll): names at the next draw, dialogue at the next stage, the music room at its next opening
+const char *const kLanguages[][2] = { { "japanese", "Japanese" }, { "english", "English" }, { "korean", "Korean" },
+	{ "chinese", "Chinese" }, { "french", "French" }, { "spanish", "Spanish" } };
+const int kLanguageCount = sizeof kLanguages / sizeof kLanguages[0];
+
+int language_now()
+{
+	for (int i = 1; i < kLanguageCount; i++)
+		if (cfg_is("language", kLanguages[i][0])) return i;
+	return 0;
+}
+
+const char *language_value() { return kLanguages[language_now()][1]; }
+
+int language_act(int, int key)
+{
+	int i = language_now();
+	i = key == MENU_KEY_LEFT ? (i + kLanguageCount - 1) % kLanguageCount : (i + 1) % kLanguageCount;
+	settings_save("language", kLanguages[i][0]);
 	return MENU_EXTRA_DRAW;
 }
 
@@ -461,6 +487,10 @@ int main(int argc, char *argv[])
 	menu_extra[1].value = screen_value;
 	menu_extra[1].act = screen_act;
 	menu_extra[1].place = MENU_PLACE_TOP;
+	menu_extra[4].label = "Language";
+	menu_extra[4].value = language_value;
+	menu_extra[4].act = language_act;
+	menu_extra[4].place = MENU_PLACE_TOP;
 	menu_extra[2].label = "Vsync";
 	menu_extra[2].value = vsync_value;
 	menu_extra[2].act = vsync_act;

@@ -1,3 +1,4 @@
+#include "Lang.hpp"
 #include <cstring>
 #include <cstdlib>
 #include "Supervisor.hpp"
@@ -118,6 +119,7 @@ void AnmManager::ReleaseVertexBuffer()
 
 u32 Supervisor::OnUpdate(Supervisor *arg)
 {
+    Lang::Poll(); // mister: the Language setting, taken up while the game runs
     g_AnmManager->SetVertexShader(255);
     g_AnmManager->SetSprite(NULL);
     g_AnmManager->SetTexture(0);

@@ -53,6 +53,15 @@ NotoSansMonoCJKjp-Regular.otf (the font for the game's Japanese text)
   Noto Sans Mono CJK JP from Noto Sans CJK 2.004 (https://github.com/notofonts/noto-cjk): face 5 of its
   NotoSansCJK-Regular.ttc as a file of its own, its tables unchanged. SIL Open Font License 1.1: NotoSansCJK-OFL-1.1.txt.
 
+NotoSans-SemiCondensed.ttf (the font for the translations' Latin text)
+  Noto Sans SemiCondensed 2.015 (https://github.com/notofonts/latin-greek-cyrillic), unchanged. SIL Open Font
+  License 1.1: NotoSans-OFL-1.1.txt.
+
+lang/*.txt (the translations: English, Korean, Chinese, French, Spanish)
+  The work of the contributors of Touhou Patch Center (https://www.thpatch.net), from its thcrap patches, put in this
+  port's own format by mister/lang/thpatch2pack.py; no licence for them was found. The patches used, where they come
+  from and when: Translations-thpatch.txt.
+
 launcher.sh, th07-mister.sh, ports_setup.txt, ../../Scripts/kimch_ports_setup.sh, ../../_Ports/Touhou 7.mgl
   This port's scripts (their own source), CC0 1.0 as the port. launcher.sh is taken from the Pinedra SDK's
   standalone/launcher.sh and stays under its licence (pinedra-driver, LGPL 3.0: LGPL-3.0.txt).

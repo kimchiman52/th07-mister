@@ -1,3 +1,4 @@
+#include "Lang.hpp"
 #include <cstdlib>
 #include "MainMenu.hpp"
 #include "TextHelper.hpp"
@@ -211,8 +212,11 @@ u32 MainMenu::OnUpdatePreInput()
         }
         for (i = 0; i < ARRAY_SIZE(g_MainMenuStrings); i++)
         {
-            g_AnmManager->DrawStringFormat2(&this->descriptionVms[i], 0xfff0e0, 0x300000,
-                                            g_MainMenuStrings[i]);
+            // mister: the line in the Language setting's language (Lang), else the game's
+            if (!Lang::DrawString(&this->descriptionVms[i], Lang::KIND_MENU, 0xfff0e0, 0x300000, g_MainMenuStrings[i]))
+            {
+                g_AnmManager->DrawStringFormat2(&this->descriptionVms[i], 0xfff0e0, 0x300000, g_MainMenuStrings[i]);
+            }
         }
     case MENU_SUBSTATE_PREINPUT_INPUT: {
         i = MoveCursorVertical(ARRAY_SIZE_SIGNED(g_MainMenuStrings));
@@ -446,8 +450,11 @@ u32 MainMenu::OnUpdateOptionsMenu()
         this->menuSubState = MENU_SUBSTATE_SELECT_INPUT;
         for (i = 0; i < ARRAY_SIZE(g_OptionsStrings); i++)
         {
-            g_AnmManager->DrawStringFormat2(&this->descriptionVms[i], 0xfff0e0, 0x300000,
-                                            g_OptionsStrings[i]);
+            // mister: the line in the Language setting's language (Lang), else the game's
+            if (!Lang::DrawString(&this->descriptionVms[i], Lang::KIND_MENU, 0xfff0e0, 0x300000, g_OptionsStrings[i]))
+            {
+                g_AnmManager->DrawStringFormat2(&this->descriptionVms[i], 0xfff0e0, 0x300000, g_OptionsStrings[i]);
+            }
         }
     case MENU_SUBSTATE_SELECT_INPUT:
         break;
@@ -832,8 +839,11 @@ u32 MainMenu::OnUpdateKeyConfig()
         this->menuSubState = MENU_SUBSTATE_SELECT_INPUT;
         for (i = 0; i < ARRAY_SIZE(g_KeyConfigStrings); i++)
         {
-            g_AnmManager->DrawStringFormat2(&this->descriptionVms[i], 0xfff0e0, 0x300000,
-                                            g_KeyConfigStrings[i]);
+            // mister: the line in the Language setting's language (Lang), else the game's
+            if (!Lang::DrawString(&this->descriptionVms[i], Lang::KIND_MENU, 0xfff0e0, 0x300000, g_KeyConfigStrings[i]))
+            {
+                g_AnmManager->DrawStringFormat2(&this->descriptionVms[i], 0xfff0e0, 0x300000, g_KeyConfigStrings[i]);
+            }
         }
     case MENU_SUBSTATE_SELECT_INPUT:
         if (MoveCursorVertical(ARRAY_SIZE_SIGNED(g_KeyConfigStrings)))
@@ -2526,6 +2536,7 @@ ZunResult MainMenu::ActualAddedCallback()
     {
         TextHelper::Prerender(line, 15, &descAsk, 1);
     }
+    Lang::MenuAhead(); // and their translations (Lang)
     s_MusicRoomAheadIn = 30;
     return ZUN_SUCCESS;
 }

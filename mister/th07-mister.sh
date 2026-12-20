@@ -35,6 +35,8 @@ export SDL_VIDEO_GL_DRIVER="$PWD/lib/libGL.so.1"
 #   analog = 15k60  PND_SCAN_HZ=59.94 for the analog output at 15 kHz, 60 Hz (an NTSC set's own rate)
 #   screen = right  TH07_TATE=right: the game turned for a monitor on its side, clockwise (the OSD's Orientation cw; left: ccw
 #                   turned the other way); the playfield fills the turned screen's width, the HUD in strips above and below it
+#   language = english  read by the game itself (src/Lang.cpp), at its start and again when the file changes: the game's
+#                   text from lang/<code>.txt (japanese, the default, is the game as it is)
 cfg() { sed -n "s/^[[:blank:]]*$1[[:blank:]]*=[[:blank:]]*\([^[:space:]]*\).*/\1/p" th07-mister.cfg 2>/dev/null | tail -n 1; }
 [ "$(cfg vsync)" = on ] && export TH07_SWAP=1
 [ "$(cfg lines)" = 240p ] && export PND_240P=1

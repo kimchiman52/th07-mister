@@ -265,6 +265,12 @@ RenderResult GameWindow::Render()
         this->curFrame++;
     }
 
+    // mister: test hook TH07_FAST=1: no wait between frames (a PC test runs as fast as it can; the game is the same)
+    static const bool fastHook = std::getenv("TH07_FAST") != NULL;
+    if (fastHook)
+    {
+        goto LAB_00434a18;
+    }
     // mister: a frame's time with vsync off: 1/60 s, or the field lock's (FieldLock.cpp: the frames held at their
     //   place in the CRT's field, at its rate)
     if (g_Supervisor.VsyncDisabled())

@@ -1,3 +1,4 @@
+#include "Lang.hpp"
 #include <SDL2/SDL.h>
 #include <csignal>
 #include <cstdio>
@@ -59,6 +60,13 @@ int main(int argc, char *argv[])
 #endif
 
     res = RENDER_RESULT_KEEP_RUNNING;
+
+    // mister: the Language setting; the translations load on a thread of their own (TH07_LANGTEST: the fit test)
+    Lang::Init();
+    if (Lang::RunFitTest())
+    {
+        return 0;
+    }
 
     if (g_Supervisor.LoadConfig("th07.cfg") != ZUN_SUCCESS)
     {
