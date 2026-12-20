@@ -18,8 +18,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <functional>
 #include <map>
 #include <mutex>
+#include <pthread.h>
 #include <string>
 #include <sys/stat.h>
 #include <thread>
@@ -179,7 +181,8 @@ AnmLoadedSprite *s_Orig[kRows];
 u32 s_RowUsed[kRows];
 u32 s_DrawCount;
 
-// A thread's fonts (SDL_ttf fonts are used by one thread each)
+// A thread's fonts (SDL_ttf fonts are used by one thread each). Opened on the Lang thread (LangThread), never on the
+//   game thread, under TextHelper's font lock (FreeType opens faces on one thread at a time)
 struct Fonts
 {
     TTF_Font *latin = NULL, *cjk = NULL;
@@ -192,10 +195,8 @@ struct Fonts
             return;
         }
         tried = true;
-        if (!TTF_WasInit())
-        {
-            TTF_Init();
-        }
+        std::lock_guard<std::mutex> lock(TextHelper::FontMutex());
+        TTF_Init(); // a reference of our own (SDL_ttf counts them)
         cjk = TTF_OpenFont("msgothic.ttc", 20);
         if (cjk == NULL)
         {
@@ -222,10 +223,11 @@ struct Fonts
         }
     }
 };
+// the game thread's (a translation not drawn ahead, the dialogue boxes' fit at a stage's load, a music comment not made
+//   ahead) and the Lang thread's: both opened by the Lang thread before s_FontsReady
 Fonts s_MainFonts;
-// the ahead thread's fonts: opened on the game thread (FreeType's library is not safe for opening faces from two
-//   threads at once), used by the ahead thread only
 Fonts s_AheadFonts;
+std::atomic<bool> s_FontsReady;
 
 bool IsLatin(Id lang)
 {
@@ -301,7 +303,6 @@ Placement Place(Kind kind, i32 W, bool anchorLeft)
 SDL_Surface *RenderWhite(Fonts &f, Id lang, i32 fontSize, const char *text, i32 room2, i32 &natural2,
                          std::vector<int> &tabs)
 {
-    f.Open();
     TextLayout::FontSet fonts;
     fonts.main = IsLatin(lang) && f.latin != NULL ? f.latin : f.cjk;
     fonts.fallback = fonts.main == f.cjk ? NULL : f.cjk;
@@ -324,16 +325,12 @@ SDL_Surface *RenderWhite(Fonts &f, Id lang, i32 fontSize, const char *text, i32 
     const SDL_Color white = {255, 255, 255, 255};
     for (const TextLayout::Run &r : line.runs)
     {
-        const int old = TTF_GetFontStyle(r.font);
-        if (old != r.style)
+        // the style left as set (a change empties the font's glyph cache: see TextLayout's SizeWith)
+        if (TTF_GetFontStyle(r.font) != r.style)
         {
             TTF_SetFontStyle(r.font, r.style);
         }
         SDL_Surface *s = TTF_RenderUTF8_Blended(r.font, r.text.c_str(), white);
-        if (old != r.style)
-        {
-            TTF_SetFontStyle(r.font, old);
-        }
         if (s == NULL)
         {
             continue;
@@ -446,7 +443,6 @@ bool Render(Fonts &f, Kind kind, Id lang, i32 W, bool anchorLeft, i32 fontHeight
     if (tail != NULL)
     {
         // the numbers in the game's font (monospaced like the game's columns) after the label
-        f.Open();
         if (f.cjk != NULL)
         {
             const i32 x2 = columns ? tailCells * cell2 : drawn2 + cell2 * std::max(tailCells, 1);
@@ -540,8 +536,9 @@ struct Job
 std::mutex s_Mutex;
 std::condition_variable s_Work, s_Done;
 std::deque<Job *> s_Queue;
+std::deque<std::function<void()>> s_Tasks; // work for the Lang thread other than drawing (the music comments' fit)
+std::map<i32, std::vector<std::string>> s_Comments; // the music comments as fitted, by language * 64 + track
 std::unordered_map<std::string, Job *> s_Cache;
-std::thread s_Thread;
 u32 s_Order;
 const size_t kCacheMax = 600;
 
@@ -563,9 +560,18 @@ void AheadThread()
     std::unique_lock<std::mutex> lock(s_Mutex);
     for (;;)
     {
-        while (s_Queue.empty())
+        while (s_Queue.empty() && s_Tasks.empty())
         {
             s_Work.wait(lock);
+        }
+        if (!s_Tasks.empty())
+        {
+            std::function<void()> t = std::move(s_Tasks.front());
+            s_Tasks.pop_front();
+            lock.unlock();
+            t();
+            lock.lock();
+            continue;
         }
         Job *j = s_Queue.front();
         s_Queue.pop_front();
@@ -598,15 +604,6 @@ void Ahead(Kind kind, Id lang, u32 textColor, u32 outlineType, const char *text,
     }
     const std::string key = Key(kind, lang, W, anchorLeft, 15, textColor, outlineType, text);
     std::lock_guard<std::mutex> lock(s_Mutex);
-    // one thread, started once (a detached std::thread is never joinable again: that test started a thread per call)
-    static bool started;
-    if (!started)
-    {
-        started = true;
-        s_AheadFonts.Open(); // here, on the game thread, before the thread that uses them starts
-        s_Thread = std::thread(AheadThread);
-        s_Thread.detach();
-    }
     auto it = s_Cache.find(key);
     if (it != s_Cache.end())
     {
@@ -726,6 +723,27 @@ void LoadPacks()
         }
     }
     std::fprintf(stderr, "th07 lang: packs loaded in %u ms (a thread of their own)\n", (unsigned)(SDL_GetTicks64() - t0));
+}
+
+// The Lang thread: loads the packs, opens the fonts (both sets: the game thread's too) once a translation is wanted,
+//   then draws ahead. The game thread never opens a font or waits for this thread's work.
+void LangThread()
+{
+    pthread_setname_np(pthread_self(), "th07-lang"); // its name in /proc (board probes)
+    LoadPacks();
+    {
+        std::unique_lock<std::mutex> lock(s_Mutex);
+        while (s_Wanted.load() == JA)
+        {
+            s_Work.wait(lock);
+        }
+    }
+    const u64 t0 = SDL_GetTicks64();
+    s_MainFonts.Open();
+    s_AheadFonts.Open();
+    s_FontsReady.store(true, std::memory_order_release);
+    std::fprintf(stderr, "th07 lang: fonts opened in %u ms (the Lang thread)\n", (unsigned)(SDL_GetTicks64() - t0));
+    AheadThread();
 }
 
 const char *Basename(const char *path)
@@ -901,21 +919,158 @@ void QueueMenu(Id lang)
     }
 }
 
+// A music comment's lines in [lang] fitted to the room, measured with [f]
+std::vector<std::string> MusicCommentWith(Fonts &f, Id lang, i32 track)
+{
+    const LangPack *pack = Pack(lang);
+    std::vector<std::string> out;
+    if (pack == NULL || pack->Comment(track) == NULL)
+    {
+        return out;
+    }
+    const char *fmt = pack->String("Music Room Numbered Title");
+    const char *theme = pack->Theme(track);
+    for (const std::string &l : *pack->Comment(track))
+    {
+        if (l == "@")
+        {
+            char buf[512];
+            std::snprintf(buf, sizeof(buf), fmt != NULL ? fmt : "No.%2d  %s", track, theme != NULL ? theme : "");
+            out.push_back(buf);
+        }
+        else
+        {
+            out.push_back(l);
+        }
+    }
+    // a line wider than the comment's room broken at spaces into the next lines when the comment then still has at
+    //   most 8 lines (blank lines after a broken one give way); otherwise the lines as they are (each narrowed to fit
+    //   when drawn)
+    TextLayout::FontSet fonts;
+    fonts.main = IsLatin(lang) && f.latin != NULL ? f.latin : f.cjk;
+    fonts.fallback = fonts.main == f.cjk ? NULL : f.cjk;
+    if (fonts.main != NULL)
+    {
+        f.Size(28);
+        const i32 room2 = kGeom[KIND_MUSIC_COMMENT].room * 2 - 6;
+        auto width = [&](const std::string &s) { return TextLayout::PlainWidth(s.c_str(), fonts, TTF_STYLE_BOLD); };
+        // each line's pieces when broken at spaces into the room
+        auto pieces = [&](const std::string &l) {
+            std::vector<std::string> r;
+            std::string rest = l;
+            while (width(rest) > room2)
+            {
+                size_t cut = std::string::npos;
+                for (size_t sp = rest.find(' '); sp != std::string::npos; sp = rest.find(' ', sp + 1))
+                {
+                    if (width(rest.substr(0, sp)) > room2)
+                    {
+                        break;
+                    }
+                    cut = sp;
+                }
+                if (cut == std::string::npos || cut == 0)
+                {
+                    break;
+                }
+                r.push_back(rest.substr(0, cut));
+                rest = rest.substr(cut + 1);
+            }
+            r.push_back(rest);
+            return r;
+        };
+        // the widest lines broken first, each while the comment still fits 8 lines (blank lines give way, the last
+        //   first); a line left whole is narrowed when drawn
+        std::vector<std::vector<std::string>> parts;
+        std::vector<i32> widths;
+        i32 blanks = 0, total = 0;
+        for (const std::string &l : out)
+        {
+            parts.push_back({l});
+            widths.push_back(l.find('<') != std::string::npos ? 0 : width(l));
+            blanks += l.empty();
+            total++;
+        }
+        for (;;)
+        {
+            i32 pick = -1;
+            for (size_t i = 0; i < parts.size(); i++)
+            {
+                if (parts[i].size() == 1 && widths[i] > room2 && (pick < 0 || widths[i] > widths[pick]))
+                {
+                    pick = (i32)i;
+                }
+            }
+            if (pick < 0)
+            {
+                break;
+            }
+            std::vector<std::string> p = pieces(out[pick]);
+            widths[pick] = 0; // tried
+            if (total + (i32)p.size() - 1 - blanks <= 8 && p.size() > 1)
+            {
+                total += (i32)p.size() - 1;
+                parts[pick] = p;
+            }
+        }
+        std::vector<std::string> wrapped;
+        for (auto &p : parts)
+        {
+            wrapped.insert(wrapped.end(), p.begin(), p.end());
+        }
+        for (size_t i = wrapped.size(); i-- > 0 && wrapped.size() > 8;)
+        {
+            if (wrapped[i].empty())
+            {
+                wrapped.erase(wrapped.begin() + i);
+            }
+        }
+        out.swap(wrapped);
+    }
+    // 8 description lines: the rest is cut (no pack has more)
+    if (out.size() > 8)
+    {
+        out.resize(8);
+    }
+    return out;
+}
+
+// The music room's titles and comments drawn ahead: the comments' fit too, on the Lang thread (it measures every line)
 void QueueMusic(Id lang)
 {
     const LangPack *pack = Pack(lang);
-    if (pack == NULL)
+    if (pack == NULL || std::getenv("TH07_NOAHEAD") != NULL)
     {
         return;
     }
-    for (i32 t = 1; t <= 20; t++)
-    {
-        Ahead(KIND_MUSIC_TITLE, lang, 0xc0e0ff, 0x302080, pack->Theme(t), 512, false);
-        for (const std::string &l : MusicComment(lang, t))
+    std::lock_guard<std::mutex> lock(s_Mutex);
+    s_Tasks.push_back([lang, pack] {
+        for (i32 t = 1; t <= 20; t++)
         {
-            Ahead(KIND_MUSIC_COMMENT, lang, 0xffe0c0, 0x300000, l.c_str(), 512, true);
+            Ahead(KIND_MUSIC_TITLE, lang, 0xc0e0ff, 0x302080, pack->Theme(t), 512, false);
+            const i32 key = lang * 64 + t;
+            std::vector<std::string> lines;
+            {
+                std::lock_guard<std::mutex> l(s_Mutex);
+                auto it = s_Comments.find(key);
+                if (it != s_Comments.end())
+                {
+                    lines = it->second;
+                }
+            }
+            if (lines.empty())
+            {
+                lines = MusicCommentWith(s_AheadFonts, lang, t);
+                std::lock_guard<std::mutex> l(s_Mutex);
+                s_Comments[key] = lines;
+            }
+            for (const std::string &l : lines)
+            {
+                Ahead(KIND_MUSIC_COMMENT, lang, 0xffe0c0, 0x300000, l.c_str(), 512, true);
+            }
         }
-    }
+    });
+    s_Work.notify_one();
 }
 } // namespace
 
@@ -934,7 +1089,7 @@ void Init()
     }
     if (std::getenv("TH07_LANGTEST") == NULL) // the fit test loads them itself
     {
-        std::thread(LoadPacks).detach();
+        std::thread(LangThread).detach();
     }
 }
 
@@ -948,10 +1103,8 @@ void Poll()
     {
         last = now;
         // the game thread's fonts opened now, at the switch, not at the first draw (as lang06)
-        if (now != JA)
-        {
-            s_MainFonts.Open();
-        }
+        static const bool timeHook = std::getenv("TH07_LANGTIME") != NULL;
+        const u64 t0 = SDL_GetPerformanceCounter();
         if (s_StageAhead)
         {
             QueueStage(now);
@@ -962,6 +1115,11 @@ void Poll()
         if (s_MusicAheadAsked)
         {
             QueueMusic(now);
+        }
+        if (timeHook)
+        {
+            std::fprintf(stderr, "th07 lang: %s in use, its lines queued in %.2f ms\n", kNames[now],
+                         (SDL_GetPerformanceCounter() - t0) * 1000.0 / SDL_GetPerformanceFrequency());
         }
     }
     static struct timespec seen;
@@ -980,7 +1138,11 @@ void Poll()
     const int c = ReadCfg();
     if (c >= 0 && c != s_Wanted.load())
     {
-        s_Wanted = c;
+        {
+            std::lock_guard<std::mutex> lock(s_Mutex);
+            s_Wanted = c;
+        }
+        s_Work.notify_all(); // the Lang thread opens the fonts at the first translation wanted
         std::fprintf(stderr, "th07 lang: %s (taken up at frame %u)\n", kNames[c], calls);
     }
 }
@@ -988,12 +1150,19 @@ void Poll()
 Id Current()
 {
     const int w = s_Wanted.load();
-    return w != JA && s_Ready[w].load(std::memory_order_acquire) ? (Id)w : JA;
+    return w != JA && s_Ready[w].load(std::memory_order_acquire) && s_FontsReady.load(std::memory_order_acquire)
+               ? (Id)w
+               : JA;
 }
 
 const LangPack *Pack(Id lang)
 {
-    return lang != JA && lang < COUNT && s_Ready[lang].load(std::memory_order_acquire) ? &s_Packs[lang] : NULL;
+    // the fit test (TH07_LANGTEST) has fonts of its own
+    static const bool test = std::getenv("TH07_LANGTEST") != NULL;
+    return lang != JA && lang < COUNT && s_Ready[lang].load(std::memory_order_acquire) &&
+                   (test || s_FontsReady.load(std::memory_order_acquire))
+               ? &s_Packs[lang]
+               : NULL;
 }
 
 const char *Name(Id lang)
@@ -1134,7 +1303,7 @@ Id MsgLang()
 // A dialogue box made to fit the game's 2 rows without narrowing where it can: a box of 1 or 2 lines with a line wider
 //   than the room is joined and broken again at the space that keeps the wider of its 2 rows narrowest, when that row
 //   is narrower than the widest line was (lines with layout markup stay as they are). [box] itself when nothing changes.
-const MsgPatch::Box *FitDialogueBox(Id lang, const MsgPatch::Box *box, std::deque<MsgPatch::Box> &made)
+const MsgPatch::Box *FitDialogueBox(Fonts &f, Id lang, const MsgPatch::Box *box, std::deque<MsgPatch::Box> &made)
 {
     if (box == NULL || box->empty() || box->size() > 2)
     {
@@ -1149,15 +1318,14 @@ const MsgPatch::Box *FitDialogueBox(Id lang, const MsgPatch::Box *box, std::dequ
         }
         all += (all.empty() || l.text.empty() ? "" : " ") + l.text;
     }
-    s_MainFonts.Open();
     TextLayout::FontSet fonts;
-    fonts.main = IsLatin(lang) && s_MainFonts.latin != NULL ? s_MainFonts.latin : s_MainFonts.cjk;
-    fonts.fallback = fonts.main == s_MainFonts.cjk ? NULL : s_MainFonts.cjk;
+    fonts.main = IsLatin(lang) && f.latin != NULL ? f.latin : f.cjk;
+    fonts.fallback = fonts.main == f.cjk ? NULL : f.cjk;
     if (fonts.main == NULL)
     {
         return box;
     }
-    s_MainFonts.Size(28);
+    f.Size(28);
     auto width = [&](const std::string &s) { return TextLayout::PlainWidth(s.c_str(), fonts, TTF_STYLE_BOLD); };
     const i32 room2 = kGeom[KIND_DIALOGUE].room * 2 - 6;
     i32 widest = 0;
@@ -1190,6 +1358,8 @@ const MsgPatch::Box *FitDialogueBox(Id lang, const MsgPatch::Box *box, std::dequ
 
 u8 *LoadMsg(const char *path, u8 *data, const u32 *colorsA, const u32 *colorsB)
 {
+    static const bool timeHook = std::getenv("TH07_LANGTIME") != NULL;
+    const u64 t0 = timeHook ? SDL_GetPerformanceCounter() : 0;
     s_MsgLang = Current();
     const LangPack *pack = Pack(s_MsgLang);
     if (pack == NULL || data == NULL)
@@ -1203,7 +1373,7 @@ u8 *LoadMsg(const char *path, u8 *data, const u32 *colorsA, const u32 *colorsB)
         data, g_LastFileSize, [&](int entry) { return pack->MsgHasEntry(file, entry); },
         [&](int entry, const char *key) {
             const MsgPatch::Box *b = pack->MsgBox(file, entry, key);
-            return std::strstr(key, "h1") != NULL ? b : FitDialogueBox(s_MsgLang, b, made);
+            return std::strstr(key, "h1") != NULL ? b : FitDialogueBox(s_MainFonts, s_MsgLang, b, made);
         });
     u8 *buf = (u8 *)std::malloc(out.size() + 1);
     if (buf == NULL)
@@ -1264,6 +1434,11 @@ u8 *LoadMsg(const char *path, u8 *data, const u32 *colorsA, const u32 *colorsB)
             }
             at += 4 + len;
         }
+    }
+    if (timeHook)
+    {
+        std::fprintf(stderr, "th07 lang: %s patched and fitted in %.2f ms\n", path,
+                     (SDL_GetPerformanceCounter() - t0) * 1000.0 / SDL_GetPerformanceFrequency());
     }
     return buf;
 }
@@ -1356,117 +1531,19 @@ void MusicAhead()
 
 std::vector<std::string> MusicComment(Id lang, i32 track)
 {
-    const LangPack *pack = Pack(lang);
-    std::vector<std::string> out;
-    if (pack == NULL || pack->Comment(track) == NULL)
+    const i32 key = lang * 64 + track;
     {
-        return out;
-    }
-    const char *fmt = pack->String("Music Room Numbered Title");
-    const char *theme = pack->Theme(track);
-    for (const std::string &l : *pack->Comment(track))
-    {
-        if (l == "@")
+        std::lock_guard<std::mutex> lock(s_Mutex);
+        auto it = s_Comments.find(key);
+        if (it != s_Comments.end())
         {
-            char buf[512];
-            std::snprintf(buf, sizeof(buf), fmt != NULL ? fmt : "No.%2d  %s", track, theme != NULL ? theme : "");
-            out.push_back(buf);
-        }
-        else
-        {
-            out.push_back(l);
+            return it->second;
         }
     }
-    // a line wider than the comment's room broken at spaces into the next lines when the comment then still has at
-    //   most 8 lines (blank lines after a broken one give way); otherwise the lines as they are (each narrowed to fit
-    //   when drawn)
-    s_MainFonts.Open();
-    TextLayout::FontSet fonts;
-    fonts.main = IsLatin(lang) && s_MainFonts.latin != NULL ? s_MainFonts.latin : s_MainFonts.cjk;
-    fonts.fallback = fonts.main == s_MainFonts.cjk ? NULL : s_MainFonts.cjk;
-    if (fonts.main != NULL)
-    {
-        s_MainFonts.Size(28);
-        const i32 room2 = kGeom[KIND_MUSIC_COMMENT].room * 2 - 6;
-        auto width = [&](const std::string &s) { return TextLayout::PlainWidth(s.c_str(), fonts, TTF_STYLE_BOLD); };
-        // each line's pieces when broken at spaces into the room
-        auto pieces = [&](const std::string &l) {
-            std::vector<std::string> r;
-            std::string rest = l;
-            while (width(rest) > room2)
-            {
-                size_t cut = std::string::npos;
-                for (size_t sp = rest.find(' '); sp != std::string::npos; sp = rest.find(' ', sp + 1))
-                {
-                    if (width(rest.substr(0, sp)) > room2)
-                    {
-                        break;
-                    }
-                    cut = sp;
-                }
-                if (cut == std::string::npos || cut == 0)
-                {
-                    break;
-                }
-                r.push_back(rest.substr(0, cut));
-                rest = rest.substr(cut + 1);
-            }
-            r.push_back(rest);
-            return r;
-        };
-        // the widest lines broken first, each while the comment still fits 8 lines (blank lines give way, the last
-        //   first); a line left whole is narrowed when drawn
-        std::vector<std::vector<std::string>> parts;
-        std::vector<i32> widths;
-        i32 blanks = 0, total = 0;
-        for (const std::string &l : out)
-        {
-            parts.push_back({l});
-            widths.push_back(l.find('<') != std::string::npos ? 0 : width(l));
-            blanks += l.empty();
-            total++;
-        }
-        for (;;)
-        {
-            i32 pick = -1;
-            for (size_t i = 0; i < parts.size(); i++)
-            {
-                if (parts[i].size() == 1 && widths[i] > room2 && (pick < 0 || widths[i] > widths[pick]))
-                {
-                    pick = (i32)i;
-                }
-            }
-            if (pick < 0)
-            {
-                break;
-            }
-            std::vector<std::string> p = pieces(out[pick]);
-            widths[pick] = 0; // tried
-            if (total + (i32)p.size() - 1 - blanks <= 8 && p.size() > 1)
-            {
-                total += (i32)p.size() - 1;
-                parts[pick] = p;
-            }
-        }
-        std::vector<std::string> wrapped;
-        for (auto &p : parts)
-        {
-            wrapped.insert(wrapped.end(), p.begin(), p.end());
-        }
-        for (size_t i = wrapped.size(); i-- > 0 && wrapped.size() > 8;)
-        {
-            if (wrapped[i].empty())
-            {
-                wrapped.erase(wrapped.begin() + i);
-            }
-        }
-        out.swap(wrapped);
-    }
-    // 8 description lines: the rest is cut (no pack has more)
-    if (out.size() > 8)
-    {
-        out.resize(8);
-    }
+    // not made ahead yet: fitted here (the game thread's fonts)
+    std::vector<std::string> out = MusicCommentWith(s_MainFonts, lang, track);
+    std::lock_guard<std::mutex> lock(s_Mutex);
+    s_Comments[key] = out;
     return out;
 }
 
@@ -1487,6 +1564,7 @@ bool RunFitTest()
         return true;
     }
     Fonts fonts;
+    fonts.Open();
     i32 totalCut = 0;
     for (int lang = EN; lang < COUNT; lang++)
     {
@@ -1537,7 +1615,7 @@ bool RunFitTest()
         {
             if (key.find("_h1_") == std::string::npos)
             {
-                for (const MsgPatch::Line &l : *FitDialogueBox((Id)lang, &box, made))
+                for (const MsgPatch::Line &l : *FitDialogueBox(fonts, (Id)lang, &box, made))
                 {
                     if (l.valid)
                     {
@@ -1548,7 +1626,7 @@ bool RunFitTest()
         }
         for (i32 t = 1; t <= 20; t++)
         {
-            for (const std::string &l : MusicComment((Id)lang, t))
+            for (const std::string &l : MusicCommentWith(fonts, (Id)lang, t))
             {
                 uses.push_back({KIND_MUSIC_COMMENT, l});
             }

@@ -5,6 +5,7 @@
 #include <cstring>
 #include <deque>
 #include <mutex>
+#include <pthread.h>
 #include <string>
 #include <thread>
 #include <vector>
@@ -27,8 +28,18 @@ static i32 g_FontSize = 0; // the size g_Font is set to (0: not set since it was
 //   half-width Latin, as MS Gothic is; OFL, redistributable)
 #define TH07_CJK_FONT_FILENAME "NotoSansMonoCJKjp-Regular.otf"
 #define TH07_CJK_FONT_FACE 0
+// mister: FreeType's library (one, SDL_ttf's) may open and close faces on one thread at a time (FT_New_Face /
+//   FT_Done_Face; drawing with a face is safe on its own thread): every TTF_Init, TTF_OpenFont*, TTF_CloseFont and
+//   TTF_Quit in the program, ours and the translations' (Lang), is made under this lock
+std::mutex &TextHelper::FontMutex()
+{
+    static std::mutex m;
+    return m;
+}
+
 static TTF_Font *OpenGameFont()
 {
+    std::lock_guard<std::mutex> lock(TextHelper::FontMutex());
     TTF_Font *font = TTF_OpenFont("msgothic.ttc", 10);
     if (font == nullptr)
     {
@@ -263,10 +274,13 @@ bool TextHelper::CopyTextToTexture(i32 yPos, i32 spriteWidth, i32 spriteHeight, 
 
 ZunResult TextHelper::CreateTextBuffer()
 {
-    if (TTF_Init() < 0)
     {
-        g_GameErrorContext.Log("TTF_Init fail : %s\n", TTF_GetError());
-        return ZUN_ERROR;
+        std::lock_guard<std::mutex> lock(FontMutex());
+        if (TTF_Init() < 0)
+        {
+            g_GameErrorContext.Log("TTF_Init fail : %s\n", TTF_GetError());
+            return ZUN_ERROR;
+        }
     }
 
     g_Font = OpenGameFont();
@@ -283,6 +297,7 @@ ZunResult TextHelper::CreateTextBuffer()
 void TextHelper::ReleaseTextBuffer()
 {
     StopAheadThread();
+    std::lock_guard<std::mutex> lock(FontMutex());
     TTF_CloseFont(g_Font);
     g_Font = nullptr;
     TTF_Quit();
@@ -463,6 +478,7 @@ static TTF_Font *s_AheadFont;
 
 static void AheadThread()
 {
+    pthread_setname_np(pthread_self(), "th07-text"); // its name in /proc (board probes)
     i32 fontSize = 0;
     std::unique_lock<std::mutex> lock(s_AheadMutex);
     for (;;)
@@ -592,6 +608,7 @@ static void StopAheadThread()
     s_Ahead.clear();
     if (s_AheadFont != NULL)
     {
+        std::lock_guard<std::mutex> lock(TextHelper::FontMutex());
         TTF_CloseFont(s_AheadFont);
         s_AheadFont = NULL;
     }

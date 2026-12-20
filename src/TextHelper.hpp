@@ -1,5 +1,6 @@
 #pragma once
 
+#include <mutex>
 #include <vector>
 
 #include <SDL2/SDL_pixels.h>
@@ -44,6 +45,10 @@ struct TextHelper
     // mister (Lang): [white] (ARGB8888, white text with its alpha) made into the pixels RenderTextToTextureBold uploads
     //   for a string (shadow or outline, colour, gradient, halving) into [out] (spriteWidth x fontWidth); false when the
     //   sizes are outside that path (fontWidth != fontHeight, a sprite over 512 px). Safe on any thread.
+    // mister: held around every font open / close and TTF_Init / TTF_Quit (FreeType's rule for one library shared by
+    //   threads)
+    static std::mutex &FontMutex();
+
     static bool ComposeWhite(SDL_Surface *white, i32 xPos, i32 baselineShift, i32 spriteWidth, i32 fontHeight,
                              i32 fontWidth, u32 textColor, u32 outlineType, std::vector<u32> &out);
 

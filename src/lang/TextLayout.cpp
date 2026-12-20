@@ -26,17 +26,14 @@ int SizeWith(TTF_Font *font, int style, const std::string &text)
     {
         return 0;
     }
-    const int old = TTF_GetFontStyle(font);
-    if (old != style)
+    // the style is left as set: TTF_SetFontStyle empties the font's glyph cache when the style changes, so setting it
+    //   and putting it back on every call measured every glyph again (the fonts are used in one style nearly always)
+    if (TTF_GetFontStyle(font) != style)
     {
         TTF_SetFontStyle(font, style);
     }
     int w = 0, h = 0;
     TTF_SizeUTF8(font, text.c_str(), &w, &h);
-    if (old != style)
-    {
-        TTF_SetFontStyle(font, old);
-    }
     return w;
 }
 
