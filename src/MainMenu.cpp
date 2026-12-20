@@ -91,6 +91,29 @@ const char *g_MainMenuStrings[8] = {
     "いろいろと終了します",
 };
 
+// mister: a menu's description lines (descriptionVms) drawn in the Language setting's language (Lang), else the game's;
+//   MenuLinesFollowLanguage draws them again while the menu waits for input when the language changed since (a switch
+//   at the menu shows at once, not at the menu's next entry). Japanese throughout: never redrawn.
+static Lang::Id s_MenuLinesLang = Lang::JA;
+static void DrawMenuLines(AnmVm *vms, const char *const *strings, i32 count)
+{
+    for (i32 i = 0; i < count; i++)
+    {
+        if (!Lang::DrawString(&vms[i], Lang::KIND_MENU, 0xfff0e0, 0x300000, strings[i]))
+        {
+            g_AnmManager->DrawStringFormat2(&vms[i], 0xfff0e0, 0x300000, strings[i]);
+        }
+    }
+    s_MenuLinesLang = Lang::Current();
+}
+static void MenuLinesFollowLanguage(AnmVm *vms, const char *const *strings, i32 count)
+{
+    if (Lang::Current() != s_MenuLinesLang)
+    {
+        DrawMenuLines(vms, strings, count);
+    }
+}
+
 // mister: frames left before the music room is made ahead (MusicRoom::PrerenderAhead), counted from the title menu's
 //   start: not in its load frame, where its file reads and threads lengthened the load's stall (676 -> 851 ms on the
 //   MiSTer); 0 when done or not asked
@@ -210,15 +233,9 @@ u32 MainMenu::OnUpdatePreInput()
             this->curDescriptionVm->SetInterrupt(2);
             return CHAIN_CALLBACK_RESULT_CONTINUE;
         }
-        for (i = 0; i < ARRAY_SIZE(g_MainMenuStrings); i++)
-        {
-            // mister: the line in the Language setting's language (Lang), else the game's
-            if (!Lang::DrawString(&this->descriptionVms[i], Lang::KIND_MENU, 0xfff0e0, 0x300000, g_MainMenuStrings[i]))
-            {
-                g_AnmManager->DrawStringFormat2(&this->descriptionVms[i], 0xfff0e0, 0x300000, g_MainMenuStrings[i]);
-            }
-        }
+        DrawMenuLines(this->descriptionVms, g_MainMenuStrings, ARRAY_SIZE_SIGNED(g_MainMenuStrings));
     case MENU_SUBSTATE_PREINPUT_INPUT: {
+        MenuLinesFollowLanguage(this->descriptionVms, g_MainMenuStrings, ARRAY_SIZE_SIGNED(g_MainMenuStrings));
         i = MoveCursorVertical(ARRAY_SIZE_SIGNED(g_MainMenuStrings));
         if (i != 0)
         {
@@ -448,15 +465,9 @@ u32 MainMenu::OnUpdateOptionsMenu()
             this->selected = -1;
         }
         this->menuSubState = MENU_SUBSTATE_SELECT_INPUT;
-        for (i = 0; i < ARRAY_SIZE(g_OptionsStrings); i++)
-        {
-            // mister: the line in the Language setting's language (Lang), else the game's
-            if (!Lang::DrawString(&this->descriptionVms[i], Lang::KIND_MENU, 0xfff0e0, 0x300000, g_OptionsStrings[i]))
-            {
-                g_AnmManager->DrawStringFormat2(&this->descriptionVms[i], 0xfff0e0, 0x300000, g_OptionsStrings[i]);
-            }
-        }
+        DrawMenuLines(this->descriptionVms, g_OptionsStrings, ARRAY_SIZE_SIGNED(g_OptionsStrings));
     case MENU_SUBSTATE_SELECT_INPUT:
+        MenuLinesFollowLanguage(this->descriptionVms, g_OptionsStrings, ARRAY_SIZE_SIGNED(g_OptionsStrings));
         break;
     }
 
@@ -837,15 +848,9 @@ u32 MainMenu::OnUpdateKeyConfig()
             this->selected = -1;
         }
         this->menuSubState = MENU_SUBSTATE_SELECT_INPUT;
-        for (i = 0; i < ARRAY_SIZE(g_KeyConfigStrings); i++)
-        {
-            // mister: the line in the Language setting's language (Lang), else the game's
-            if (!Lang::DrawString(&this->descriptionVms[i], Lang::KIND_MENU, 0xfff0e0, 0x300000, g_KeyConfigStrings[i]))
-            {
-                g_AnmManager->DrawStringFormat2(&this->descriptionVms[i], 0xfff0e0, 0x300000, g_KeyConfigStrings[i]);
-            }
-        }
+        DrawMenuLines(this->descriptionVms, g_KeyConfigStrings, ARRAY_SIZE_SIGNED(g_KeyConfigStrings));
     case MENU_SUBSTATE_SELECT_INPUT:
+        MenuLinesFollowLanguage(this->descriptionVms, g_KeyConfigStrings, ARRAY_SIZE_SIGNED(g_KeyConfigStrings));
         if (MoveCursorVertical(ARRAY_SIZE_SIGNED(g_KeyConfigStrings)))
         {
             for (i = 0; i < ARRAY_SIZE_SIGNED(g_KeyConfigStrings); i++)
