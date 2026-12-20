@@ -4,9 +4,11 @@ FORMAT=1
 NAME="Touhou 7"
 KIND=pinedra
 SETS=(TH07)
+# the main program: beside the game (the zip's install), else at the card's top (Pinedra Collection's package)
 MAIN=MiSTer_TH07
+[ -f "$HERE/$MAIN" ] || [ ! -f "$HERE/../../MiSTer_TH07" ] || MAIN=../../MiSTer_TH07
 PROG=th07-mister.sh
-NEEDS="launcher.sh th07-mister.sh th07 MiSTer_TH07"
+NEEDS="launcher.sh th07-mister.sh th07"
 OLD_SCRIPTS="th07_setup.sh"
 # the player's game files: Touhou 7 v1.00b's th07.dat and thbgm.dat (md5s of v1.00b's, a check only)
 files_note() {

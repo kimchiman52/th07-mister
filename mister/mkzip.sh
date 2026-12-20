@@ -4,6 +4,8 @@
 # port/mister/mkzip.sh.
 #   mister/mkzip.sh [OUTDIR]   -> OUTDIR (default build/mister-zip):
 #       th07-mister-<VERSION>.zip          the release (VERSION: mister/VERSION)
+#       th07-mister-<VERSION>.tar.gz       the same files as Pinedra Collection's package (mister/collection/mktar.sh:
+#                                          MiSTer_TH07 at the top, Scripts/th07_setup.sh, games/th07/MANIFEST and VERSION)
 #       th07-mister-<VERSION>-source.zip   the source of the zip's programs: the paths mister/source.txt lists,
 #                                          at this tree's commit (git archive), to be published beside the release
 #       stage/                             the zip unpacked
@@ -153,3 +155,4 @@ game=$(find "$ST" -type f \( -iname '*.dat' -o -iname '*.wav' -o -iname '*.anm' 
 (cd "$ST" && find . -mindepth 1 -maxdepth 1 | sed 's|^\./||' | LC_ALL=C sort | xargs -d '\n' zip -q -r -X "$ZIP")
 say "$ZIP: $(unzip -Z1 "$ZIP" | grep -c -v '/$') files, $(wc -c < "$ZIP") bytes, md5 $(md5sum < "$ZIP" | cut -c1-8)"
 say "$SRCZIP: commit $COMMIT, $(wc -c < "$SRCZIP") bytes"
+bash "$HERE/collection/mktar.sh" "$ST" $G $G MiSTer_TH07 "$VERSION" "$OUT"
