@@ -2493,6 +2493,8 @@ ZunResult MainMenu::ActualAddedCallback()
     {
         return ZUN_ERROR;
     }
+    // mister: ascii.anm (loaded once at start: the pause menu, the HUD's words) in the Language setting's pictures
+    g_AnmManager->RefreshLangPictures(ANM_FILE_ASCII);
 
     if (!g_GameManager.demo)
     {

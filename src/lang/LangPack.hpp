@@ -38,6 +38,9 @@ class LangPack
         return boxes;
     }
 
+    // A replaced picture of that name (the file's name, e.g. "front.png") in the pack's picture folder.
+    bool HasImage(const std::string &name) const;
+
   private:
     std::map<std::string, std::string> strings;
     std::map<int, std::string> spells, themes, stages;
@@ -45,4 +48,5 @@ class LangPack
     std::map<std::string, MsgPatch::Box> boxes;    // "file\tentry\tkey"
     std::map<std::string, bool> msgEntries;        // "file\tentry"
     std::map<std::string, std::vector<std::string>> endBlocks; // "file\tline"
+    std::map<std::string, bool> images;
 };

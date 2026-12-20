@@ -161,7 +161,11 @@ struct AnmManager
     static void PreloadAnm(const char *path);
     ZunResult LoadTexture(i32 textureIdx, const char *texturePath, u32 colorKey);
     ZunResult LoadTextureAlphaChannel(i32 textureIdx, const char *texturePath);
-    ZunResult LoadTextureEmbedded(u32 textureIdx, ZunImageInfoEmbedded *imageInfo);
+    // mister: [entry] (its name and sprites): the Language setting's picture put over it; null = the game's own only
+    ZunResult LoadTextureEmbedded(u32 textureIdx, ZunImageInfoEmbedded *imageInfo, const AnmRawEntry *entry = NULL);
+    // mister: the textures of the loaded anm file [anmIdx] made again where the Language setting's pictures for them
+    //   changed since they were made (for files loaded once and kept: ascii.anm)
+    void RefreshLangPictures(i32 anmIdx);
     ZunResult PushSprite(VertexTex1DiffuseXyzrhw *spriteVertex);
     void ReleaseAnm(i32 anmIdx);
     void ReleaseSurface(i32 surfaceIdx);

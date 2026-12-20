@@ -1179,6 +1179,28 @@ const LangPack *Pack(Id lang)
                : NULL;
 }
 
+Id PictureLang()
+{
+    const int w = s_Wanted.load();
+    return w != JA && w < COUNT && s_Ready[w].load(std::memory_order_acquire) ? (Id)w : JA;
+}
+
+const char *PictureFor(const char *path, Id lang)
+{
+    if (lang == JA || lang >= COUNT || !s_Ready[lang].load(std::memory_order_acquire))
+    {
+        return NULL;
+    }
+    const char *base = Basename(path);
+    if (!s_Packs[lang].HasImage(base))
+    {
+        return NULL;
+    }
+    static char buf[128];
+    std::snprintf(buf, sizeof(buf), "lang/%s/%s", kCodes[lang], base);
+    return buf;
+}
+
 const char *Name(Id lang)
 {
     return lang < COUNT ? kNames[lang] : "?";

@@ -159,11 +159,19 @@ bool LangPack::Load(const char *path)
             }
             break;
         }
+        case 'F':
+            images[rest] = true;
+            break;
         default:
             break;
         }
     }
     return true;
+}
+
+bool LangPack::HasImage(const std::string &name) const
+{
+    return images.count(name) != 0;
 }
 
 const char *LangPack::String(const std::string &id) const

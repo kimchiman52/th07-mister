@@ -272,7 +272,171 @@ void AnmManager::PreloadAnm(const char *path)
     });
 }
 
-ZunResult AnmManager::LoadTextureEmbedded(u32 textureIdx, ZunImageInfoEmbedded *imageInfo)
+// mister: the Language setting's pictures (Lang::PictureFor), put over the game's embedded texture the way thcrap does
+//   (thcrap_tsa anm.cpp: patch_png_apply, sprite_patch_set, sprite_patch, transform_and_add_sprite): only the parts of
+//   the picture inside the entry's sprites are taken (a file with one sprite or none: the whole texture), each sprite's
+//   rectangle copied from the same place of the picture, cut at the picture's edge (a smaller picture leaves the rest
+//   of the texture as it was); a sprite whose part of the picture is fully transparent is left as it was; over an
+//   opaque part of the texture the picture is blended (thcrap's blit_blend), else it replaces it (blit_overwrite).
+//   Alpha is judged at the texture format's own depth, as thcrap judges it in that format.
+struct LangSpriteRect
+{
+    u32 x, y, w, h;
+};
+
+static void AddLangSpriteRect(std::vector<LangSpriteRect> &out, u32 w, u32 h, const AnmRawSprite *s)
+{
+    if (w == 0 || h == 0 || s->size.x == 0.0f || s->size.y == 0.0f)
+    {
+        return;
+    }
+    LangSpriteRect lr = {(u32)s->offset.x % w, (u32)s->offset.y % h, std::min((u32)s->size.x, w),
+                         std::min((u32)s->size.y, h)};
+    const i32 splitW = (i32)(lr.x + lr.w) - (i32)w;
+    const i32 splitH = (i32)(lr.y + lr.h) - (i32)h;
+    if (splitW > 0)
+    {
+        lr.w = w - lr.x;
+    }
+    if (splitH > 0)
+    {
+        lr.h = h - lr.y;
+    }
+    if (splitW > 0 && splitH > 0)
+    {
+        out.push_back({0, 0, (u32)splitW, (u32)splitH});
+    }
+    if (splitW > 0)
+    {
+        out.push_back({0, lr.y, (u32)splitW, lr.h});
+    }
+    if (splitH > 0)
+    {
+        out.push_back({lr.x, 0, lr.w, (u32)splitH});
+    }
+    out.push_back(lr);
+}
+
+enum LangAlpha
+{
+    LANG_ALPHA_FULL,
+    LANG_ALPHA_EMPTY,
+    LANG_ALPHA_OPAQUE
+};
+
+// thcrap's sprite_alpha_analyze on RGBA texels, alpha taken at [shift] fewer bits ([max]: the format's opaque value; 0
+//   = a format without alpha, all opaque)
+static LangAlpha AnalyzeLangAlpha(const u8 *p, u32 stride, u32 w, u32 h, u32 shift, u32 max)
+{
+    if (max == 0)
+    {
+        return LANG_ALPHA_OPAQUE;
+    }
+    const u32 opaqueSum = max * w;
+    LangAlpha ret = LANG_ALPHA_FULL;
+    for (u32 row = 0; row < h; row++, p += stride)
+    {
+        u32 sum = 0;
+        for (u32 x = 0; x < w; x++)
+        {
+            sum += p[x * 4 + 3] >> shift;
+        }
+        if (sum == 0 && ret != LANG_ALPHA_OPAQUE)
+        {
+            ret = LANG_ALPHA_EMPTY;
+        }
+        else if (sum == opaqueSum && ret != LANG_ALPHA_EMPTY)
+        {
+            ret = LANG_ALPHA_OPAQUE;
+        }
+        else
+        {
+            return LANG_ALPHA_FULL;
+        }
+    }
+    return ret;
+}
+
+// [tex]: the texture's RGBA texels (w x h, pitch), [format]: the embedded format; false when the picture cannot be read
+static bool ApplyLangPicture(u8 *tex, u32 w, u32 h, u32 pitch, i32 format, const AnmRawEntry *entry,
+                             const char *picture)
+{
+    u8 *file = FileSystem::OpenFile(picture, 1);
+    if (file == NULL)
+    {
+        return false;
+    }
+    SDL_Surface *loaded = IMG_Load_RW(SDL_RWFromMem(file, g_LastFileSize), 1);
+    free(file);
+    SDL_Surface *rep = loaded != NULL ? SDL_ConvertSurfaceFormat(loaded, SDL_PIXELFORMAT_RGBA32, 0) : NULL;
+    if (loaded != NULL)
+    {
+        SDL_FreeSurface(loaded);
+    }
+    if (rep == NULL)
+    {
+        return false;
+    }
+    std::vector<LangSpriteRect> rects;
+    if (entry->numSprites <= 1)
+    {
+        rects.push_back({0, 0, w, h});
+    }
+    else
+    {
+        for (i32 i = 0; i < entry->numSprites; i++)
+        {
+            AddLangSpriteRect(rects, w, h, (const AnmRawSprite *)((const u8 *)entry + entry->dataOffsets[i]));
+        }
+    }
+    // the format's alpha depth: 1 A8R8G8B8, 2 A1R5G5B5, 5 A4R4G4B4; 3 R5G6B5 and 4 R8G8B8 have none
+    const u32 shift = format == 5 ? 4 : format == 2 ? 7 : 0;
+    const u32 max = format == 1 ? 255 : format == 5 ? 15 : format == 2 ? 1 : 0;
+    const u32 rw = (u32)rep->w;
+    const u32 rh = (u32)rep->h;
+    for (const LangSpriteRect &r : rects)
+    {
+        if (r.x >= rw || r.y >= rh)
+        {
+            continue;
+        }
+        const u32 cw = std::min(r.w, rw - r.x);
+        const u32 ch = std::min(r.h, rh - r.y);
+        u8 *dst = tex + (size_t)r.y * pitch + (size_t)r.x * 4;
+        const u8 *src = (const u8 *)rep->pixels + (size_t)r.y * rep->pitch + (size_t)r.x * 4;
+        if (AnalyzeLangAlpha(src, rep->pitch, cw, ch, shift, max) == LANG_ALPHA_EMPTY)
+        {
+            continue;
+        }
+        const bool blend = AnalyzeLangAlpha(dst, pitch, cw, ch, shift, max) == LANG_ALPHA_OPAQUE;
+        for (u32 row = 0; row < ch; row++)
+        {
+            u8 *d = dst + (size_t)row * pitch;
+            const u8 *sp = src + (size_t)row * rep->pitch;
+            if (!blend)
+            {
+                memcpy(d, sp, (size_t)cw * 4);
+                continue;
+            }
+            for (u32 x = 0; x < cw; x++, d += 4, sp += 4)
+            {
+                const i32 newAlpha = d[3] + sp[3];
+                const i32 dstAlpha = 0xff - sp[3];
+                d[0] = (u8)((d[0] * dstAlpha + sp[0] * sp[3]) >> 8);
+                d[1] = (u8)((d[1] * dstAlpha + sp[1] * sp[3]) >> 8);
+                d[2] = (u8)((d[2] * dstAlpha + sp[2] * sp[3]) >> 8);
+                d[3] = (u8)std::min(newAlpha, 0xff);
+            }
+        }
+    }
+    SDL_FreeSurface(rep);
+    return true;
+}
+
+// mister: the language each texture's pictures were made in (Lang::JA: the game's own)
+static u8 s_TextureLang[MAX_TEXTURES];
+
+ZunResult AnmManager::LoadTextureEmbedded(u32 textureIdx, ZunImageInfoEmbedded *imageInfo, const AnmRawEntry *entry)
 {
     ReleaseTexture(textureIdx);
 
@@ -296,6 +460,26 @@ ZunResult AnmManager::LoadTextureEmbedded(u32 textureIdx, ZunImageInfoEmbedded *
     if (!converted)
     {
         return ZUN_ERROR;
+    }
+
+    // mister: the language's picture over it (ApplyLangPicture); Japanese: nothing
+    if (textureIdx < MAX_TEXTURES)
+    {
+        s_TextureLang[textureIdx] = Lang::JA;
+        const Lang::Id lang = entry != NULL ? Lang::PictureLang() : Lang::JA;
+        const char *picture = lang != Lang::JA ? Lang::PictureFor((const char *)entry + entry->nameOffset, lang) : NULL;
+        if (picture != NULL && converted->pitch == converted->w * 4)
+        {
+            if (ApplyLangPicture((u8 *)converted->pixels, converted->w, converted->h, converted->pitch,
+                                 imageInfo->format, entry, picture))
+            {
+                s_TextureLang[textureIdx] = lang;
+            }
+            else
+            {
+                std::fprintf(stderr, "th07 lang: %s could not be read, the game's own picture kept\n", picture);
+            }
+        }
     }
 
     this->textures[textureIdx] = g_Supervisor.gfxDevice->CreateTexture();
@@ -512,7 +696,7 @@ i32 AnmManager::LoadAnm(i32 textureIdx, AnmRawEntry *rawEntry, i32 spriteIdxOffs
     else
     {
         if (LoadTextureEmbedded(data->textureIdx,
-                                (ZunImageInfoEmbedded *)((u8 *)data + data->textureOffset)) !=
+                                (ZunImageInfoEmbedded *)((u8 *)data + data->textureOffset), data) !=
             ZUN_SUCCESS)
         {
             g_GameErrorContext.Fatal(
@@ -570,6 +754,30 @@ i32 AnmManager::LoadAnm(i32 textureIdx, AnmRawEntry *rawEntry, i32 spriteIdxOffs
     this->anmFiles[textureIdx].raw = data;
     this->anmFiles[textureIdx].spriteIndexOffset = spriteIdxOffset;
     return id + 1;
+}
+
+void AnmManager::RefreshLangPictures(i32 anmIdx)
+{
+    if (anmIdx < 0 || anmIdx >= ARRAY_SIZE_SIGNED(this->anmFiles))
+    {
+        return;
+    }
+    const Lang::Id lang = Lang::PictureLang();
+    for (i32 i = anmIdx; i < anmIdx + std::max(this->anmFiles[anmIdx].childCount, 1) &&
+                         i < ARRAY_SIZE_SIGNED(this->anmFiles) && i < MAX_TEXTURES;
+         i++)
+    {
+        AnmRawEntry *raw = this->anmFiles[i].raw;
+        if (raw == NULL || !raw->hasData || raw->textureIdx != i)
+        {
+            continue;
+        }
+        const Lang::Id want = Lang::PictureFor((const char *)raw + raw->nameOffset, lang) != NULL ? lang : Lang::JA;
+        if (want != s_TextureLang[i])
+        {
+            LoadTextureEmbedded(i, (ZunImageInfoEmbedded *)((u8 *)raw + raw->textureOffset), raw);
+        }
+    }
 }
 
 void AnmManager::ReleaseAnm(i32 anmIdx)
@@ -2433,7 +2641,13 @@ ZunResult AnmManager::LoadSurface(i32 surfaceIdx, const char *path)
             return ZUN_SUCCESS;
         }
     }
-    u8 *data = FileSystem::OpenFile(path, 0);
+    // mister: the language's picture in place of the game's (Lang::PictureFor), if it can be read
+    const char *picture = Lang::PictureFor(path, Lang::PictureLang());
+    u8 *data = picture != NULL ? FileSystem::OpenFile(picture, 1) : NULL;
+    if (data == NULL)
+    {
+        data = FileSystem::OpenFile(path, 0);
+    }
     if (!data)
     {
         g_GameErrorContext.Fatal("%sが読み込めないです。\n", path);

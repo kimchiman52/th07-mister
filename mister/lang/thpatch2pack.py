@@ -26,10 +26,12 @@ Pack format (UTF-8, one record per line; in text fields \\ \t \n are escaped as 
     B <file> TAB <entry> TAB <key> TAB <n>  dialogue box (msgN.dat.jdiff: entry, box key "time_idx"/"time_h1_idx"),
                                             followed by n lines "L TAB <text>" or "N" (a JSON null: no line)
     E <file> TAB <line> TAB <n>             ending block at that line of the .end file, followed by n "L TAB <text>"
+    F <name>                                a replaced picture, in the folder <pack without .txt>/ beside the pack
 """
 import json
 import os
 import re
+import struct
 import sys
 
 
@@ -159,6 +161,20 @@ def numkey(k):
     return int(k) if re.fullmatch(r'-?\d+', k) else None
 
 
+def png_core(data):
+    """A PNG with only the chunks that make the picture (IHDR, PLTE, tRNS, IDAT, IEND): some of thpatch's carry a broken
+    colour-profile chunk (a wrong checksum) that image readers refuse; profiles and text are not used by the game."""
+    if data[:8] != b'\x89PNG\r\n\x1a\n':
+        return data
+    out, o = [data[:8]], 8
+    while o + 8 <= len(data):
+        n, t = struct.unpack('>I4s', data[o:o + 8])
+        if t in (b'IHDR', b'PLTE', b'tRNS', b'IDAT', b'IEND'):
+            out.append(data[o:o + 12 + n])
+        o += 12 + n
+    return b''.join(out)
+
+
 def convert(root, game, lang, out):
     missing = []
     chain = patch_chain(root, 'lang_' + lang, missing=missing)
@@ -227,6 +243,35 @@ def convert(root, game, lang, out):
             lines = [pk.text(x) for x in d[k]['lines'] if isinstance(x, str)]
             rec.append('E %s\t%d\t%d' % (file, numkey(k), len(lines)))
             rec.extend('L\t' + esc(x) for x in lines)
+
+    # pictures: the language's replaced images (a later patch's file wins), copied beside the pack into <out without
+    # .txt>/ under their file names (the game looks a picture up by its file name: th06's files, th07's ANM texture
+    # names "data/front/front.png" and archive pictures "phantasm.jpg"); "F <name>" records list them. Left out:
+    # thcrap's own picture titles (ti_*) and, for th07, PNGs at the game folder's top (no texture of the game is named
+    # so: lang_ko's title00.png, the game's title is title00.jpg).
+    imgdir = os.path.splitext(out)[0]
+    imgs = {}
+    for p in chain:
+        d = os.path.join(root, p, game)
+        for dp, _, names in os.walk(d):
+            for n in names:
+                if not re.fullmatch(r'[0-9a-z_]+\.(png|jpg)', n) or n.startswith('ti_'):
+                    continue
+                if game != 'th06' and dp == d and n.endswith('.png'):
+                    continue
+                imgs[n] = os.path.join(dp, n)
+    if os.path.isdir(imgdir):
+        for n in os.listdir(imgdir):
+            os.remove(os.path.join(imgdir, n))
+    os.makedirs(imgdir, exist_ok=True)
+    for n, src in sorted(imgs.items()):
+        with open(src, 'rb') as fi:
+            data = fi.read()
+        if n.endswith('.png'):
+            data = png_core(data)
+        with open(os.path.join(imgdir, n), 'wb') as fo:
+            fo.write(data)
+        rec.append('F %s' % n)
 
     rec.append('# translator notes left out: %d' % pk.tlnotes)
     with open(out, 'w', encoding='utf-8', newline='\n') as f:
