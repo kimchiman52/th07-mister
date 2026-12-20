@@ -12,6 +12,7 @@
 #include <SDL2/SDL_ttf.h>
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
@@ -222,6 +223,9 @@ struct Fonts
     }
 };
 Fonts s_MainFonts;
+// the ahead thread's fonts: opened on the game thread (FreeType's library is not safe for opening faces from two
+//   threads at once), used by the ahead thread only
+Fonts s_AheadFonts;
 
 bool IsLatin(Id lang)
 {
@@ -555,7 +559,7 @@ std::string Key(Kind kind, Id lang, i32 W, bool anchorLeft, i32 fontHeight, u32 
 
 void AheadThread()
 {
-    Fonts fonts;
+    Fonts &fonts = s_AheadFonts;
     std::unique_lock<std::mutex> lock(s_Mutex);
     for (;;)
     {
@@ -594,8 +598,12 @@ void Ahead(Kind kind, Id lang, u32 textColor, u32 outlineType, const char *text,
     }
     const std::string key = Key(kind, lang, W, anchorLeft, 15, textColor, outlineType, text);
     std::lock_guard<std::mutex> lock(s_Mutex);
-    if (!s_Thread.joinable())
+    // one thread, started once (a detached std::thread is never joinable again: that test started a thread per call)
+    static bool started;
+    if (!started)
     {
+        started = true;
+        s_AheadFonts.Open(); // here, on the game thread, before the thread that uses them starts
         s_Thread = std::thread(AheadThread);
         s_Thread.detach();
     }
@@ -639,9 +647,15 @@ bool TakeAhead(const std::string &key, Drawn &out)
     {
         return false;
     }
+    // a line the thread is drawing right now is waited for at most 4 ms; then the caller draws it itself (the
+    //   game never waits on the thread without a limit)
+    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(4);
     while (it->second->state == 1)
     {
-        s_Done.wait(lock);
+        if (s_Done.wait_until(lock, until) == std::cv_status::timeout && it->second->state == 1)
+        {
+            return false;
+        }
     }
     if (it->second->state != 2)
     {
@@ -881,7 +895,7 @@ void QueueStage(Id lang)
 
 void QueueMenu(Id lang)
 {
-    for (size_t i = 12; i < 41; i++)
+    for (size_t i = 41; i-- > 12;) // the title's own lines (the last ones) first
     {
         Ahead(KIND_MENU, lang, 0xfff0e0, 0x300000, Str(lang, kStrings[i].ja), 512, false);
     }
@@ -942,10 +956,9 @@ void Poll()
         {
             QueueStage(now);
         }
-        if (s_MenuAhead)
-        {
-            QueueMenu(now);
-        }
+        // the menu lines at once (the title's menu comes right after start: queued only when it loads, they were
+        //   not drawn yet when first shown)
+        QueueMenu(now);
         if (s_MusicAheadAsked)
         {
             QueueMusic(now);
