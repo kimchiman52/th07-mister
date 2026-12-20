@@ -181,7 +181,7 @@ constexpr i32 kTexCount = 8;
 constexpr i32 kTexBase = 256 - kTexCount;
 static_assert(kTexBase >= MAX_ANM_FILES && kTexBase + kTexCount <= 256, "the translations' texture slots");
 constexpr i32 kTexW = 1024, kTexH = 128, kRowH = 18, kRowsPerTex = kTexH / kRowH, kRows = kRowsPerTex * kTexCount;
-bool s_TexMade;
+bool s_TexMade[kTexCount]; // made when a row of it is first used (rows are taken in order while unused)
 AnmLoadedSprite s_Sprites[kRows];
 AnmLoadedSprite *s_Orig[kRows];
 u32 s_RowUsed[kRows];
@@ -770,21 +770,18 @@ bool IsOurs(const AnmLoadedSprite *s)
     return s >= &s_Sprites[0] && s < &s_Sprites[kRows];
 }
 
-bool EnsureTexture()
+bool EnsureTexture(i32 t)
 {
-    if (s_TexMade)
+    if (s_TexMade[t])
     {
         return true;
     }
-    for (i32 t = 0; t < kTexCount; t++)
+    if (g_AnmManager->CreateEmptyTexture(kTexBase + t, kTexW, kTexH) != ZUN_SUCCESS)
     {
-        if (g_AnmManager->CreateEmptyTexture(kTexBase + t, kTexW, kTexH) != ZUN_SUCCESS)
-        {
-            return false;
-        }
+        return false;
     }
     g_AnmManager->currentTexture = 0;
-    s_TexMade = true;
+    s_TexMade[t] = true;
     return true;
 }
 
@@ -831,6 +828,10 @@ bool Upload(AnmVm *vm, Kind kind, const Drawn &d)
     AnmLoadedSprite *orig = vm->sprite;
     const i32 row = RowFor(orig);
     s_RowUsed[row] = ++s_DrawCount;
+    if (!EnsureTexture(row / kRowsPerTex))
+    {
+        return false;
+    }
     const i32 tex = kTexBase + row / kRowsPerTex;
     const i32 y = row % kRowsPerTex * kRowH;
     std::vector<u32> rowPx((size_t)d.spriteW * kRowH, 0);
@@ -868,7 +869,7 @@ bool DrawImpl(AnmVm *vm, Kind kind, Id lang, u32 textColor, u32 outlineType, con
               i32 tailCells, bool columns)
 {
     RestoreSprite(vm);
-    if (lang == JA || Pack(lang) == NULL || vm->sprite == NULL || !EnsureTexture())
+    if (lang == JA || Pack(lang) == NULL || vm->sprite == NULL)
     {
         return false;
     }
@@ -899,7 +900,10 @@ bool DrawImpl(AnmVm *vm, Kind kind, Id lang, u32 textColor, u32 outlineType, con
     {
         return false;
     }
-    Upload(vm, kind, d);
+    if (!Upload(vm, kind, d))
+    {
+        return false;
+    }
     if (timeHook)
     {
         std::fprintf(stderr, "th07 lang: draw %s %.2f ms%s (sprite %d px, %s, x %.0f)\n", kKindNames[kind],
