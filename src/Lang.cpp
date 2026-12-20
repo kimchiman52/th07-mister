@@ -171,10 +171,16 @@ const char *const kKindNames[KIND_COUNT] = {"dialogue",      "intro",   "bomb", 
                                             "menu",          "music title", "music comment", "ending",
                                             "result spell",  "result name", "result stats"};
 
-// Our texture for translated text: 1024 x 1024, rows of 18 px (the game's text sprites are 17 px tall, 18 apart), one
-// row for each game sprite a translation was drawn for (the game never shows two texts on one sprite at once)
-constexpr i32 kTex = MAX_TEXTURES - 1; // a texture slot no ANM file uses (ANM_FILE_* end at 49)
-constexpr i32 kTexW = 1024, kTexH = 1024, kRowH = 18, kRows = kTexH / kRowH;
+// Our textures for translated text: 8 of 1024 x 128, rows of 18 px (the game's text sprites are 17 px tall, 18 apart),
+// one row for each game sprite a translation was drawn for (the game never shows two texts on one sprite at once). Small
+// ones: Pinedra's driver puts a texture changed by a sub-image into new memory whole (copy-on-write), so a line written
+// into one 1024 x 1024 texture cost a 4 MB copy (about 4 ms on the MiSTer); into one of these, 512 KB.
+constexpr i32 kTexCount = 8;
+// texture slots no ANM file uses (MAX_ANM_FILES: theirs are below 50), inside imageDataArray (256: lang07's slot 263 was
+//   past its end)
+constexpr i32 kTexBase = 256 - kTexCount;
+static_assert(kTexBase >= MAX_ANM_FILES && kTexBase + kTexCount <= 256, "the translations' texture slots");
+constexpr i32 kTexW = 1024, kTexH = 128, kRowH = 18, kRowsPerTex = kTexH / kRowH, kRows = kRowsPerTex * kTexCount;
 bool s_TexMade;
 AnmLoadedSprite s_Sprites[kRows];
 AnmLoadedSprite *s_Orig[kRows];
@@ -770,9 +776,12 @@ bool EnsureTexture()
     {
         return true;
     }
-    if (g_AnmManager->CreateEmptyTexture(kTex, kTexW, kTexH) != ZUN_SUCCESS)
+    for (i32 t = 0; t < kTexCount; t++)
     {
-        return false;
+        if (g_AnmManager->CreateEmptyTexture(kTexBase + t, kTexW, kTexH) != ZUN_SUCCESS)
+        {
+            return false;
+        }
     }
     g_AnmManager->currentTexture = 0;
     s_TexMade = true;
@@ -822,17 +831,18 @@ bool Upload(AnmVm *vm, Kind kind, const Drawn &d)
     AnmLoadedSprite *orig = vm->sprite;
     const i32 row = RowFor(orig);
     s_RowUsed[row] = ++s_DrawCount;
-    const i32 y = row * kRowH;
+    const i32 tex = kTexBase + row / kRowsPerTex;
+    const i32 y = row % kRowsPerTex * kRowH;
     std::vector<u32> rowPx((size_t)d.spriteW * kRowH, 0);
     std::memcpy(rowPx.data(), d.px.data(), (size_t)d.spriteW * std::min(d.rows, kRowH) * 4);
-    g_Supervisor.gfxDevice->BindTexture(g_AnmManager->textures[kTex]);
+    g_Supervisor.gfxDevice->BindTexture(g_AnmManager->textures[tex]);
     g_Supervisor.gfxDevice->SetTextureSubImage(0, y, d.spriteW, kRowH, rowPx.data());
     g_AnmManager->currentTexture = 0;
 
     const Placement p = Place(kind, (i32)orig->widthPx, (vm->anchor & 1) != 0);
     AnmLoadedSprite &s = s_Sprites[row];
     s = *orig;
-    s.sourceFileIndex = kTex;
+    s.sourceFileIndex = tex;
     s.startPixelInclusive.x = 0.0f;
     s.startPixelInclusive.y = (f32)y;
     s.endPixelInclusive.x = (f32)d.spriteW;
@@ -1489,7 +1499,7 @@ u8 *LoadEnding(const char *path, u8 *data)
         }
         else if (l[0] != '@' && len > 0)
         {
-            Ahead(KIND_ENDING, s_EndLang, color, 0xffffffff, l, 320, true);
+            Ahead(KIND_ENDING, s_EndLang, color, 0xffffffff, l, 512, true); // the ending's sprites: 512 px, left
         }
         at += len + 1;
         while (at < out.size() && (buf[at] == '\n' || buf[at] == '\r'))
