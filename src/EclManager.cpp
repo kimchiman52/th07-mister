@@ -1,3 +1,4 @@
+#include "Lang.hpp"
 #include "EclManager.hpp"
 #include "TextHelper.hpp"
 #include <algorithm>
@@ -70,6 +71,16 @@ static void PrerenderSpellcardNames(const EclRawHeader *file, u32 size)
     {
         return;
     }
+    // mister: the stage's spell card numbers, for Lang (their translated names drawn ahead)
+    std::vector<i32> spells;
+    struct Give
+    {
+        std::vector<i32> &s;
+        ~Give()
+        {
+            Lang::StageSpells(s);
+        }
+    } give{spells};
     std::vector<u32> starts(file->subTableOffsets, file->subTableOffsets + file->subCount);
     std::sort(starts.begin(), starts.end());
     starts.push_back(size);
@@ -94,6 +105,7 @@ static void PrerenderSpellcardNames(const EclRawHeader *file, u32 size)
                 }
                 name[48] = '\0';
                 TextHelper::Prerender(name, 15);
+                spells.push_back(instr->args[0].us[1]);
             }
             at += instr->size;
         }
@@ -689,6 +701,7 @@ void EclManager::BeginSpellcard(Enemy *enemy, EclRawInstr *instr)
     {
         spellcardName[i] = (u8)spellcardName[i] ^ 0xaa;
     }
+    Lang::NoteSpell(instr->args[0].us[1]); // mister: the card's number, for its translated name
     g_Gui.ShowSpellcard(instr->args[0].s[0], spellcardName);
     g_BulletManager.RemoveAllBullets(ITEM_STATE_AUTOCOLLECT);
     g_Stage.spellCardState = SPELLCARD_STATE_STARTING;

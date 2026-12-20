@@ -1,3 +1,4 @@
+#include "Lang.hpp"
 #include "AnmManager.hpp"
 
 #include <SDL2/SDL_image.h>
@@ -2148,6 +2149,7 @@ void AnmManager::DrawTextToSprite(u32 spriteDstIdx, i32 x, i32 y, i32 width, i32
 void AnmManager::DrawVmTextFmt(AnmManager *manager, AnmVm *vm, u32 textColor, u32 outlineType,
                                const char *str, ...)
 {
+    Lang::RestoreSprite(vm); // mister: a VM that showed a translation gets its own sprite back
     u32 fontWidth;
     char text[256];
     va_list args;
@@ -2168,6 +2170,7 @@ void AnmManager::DrawVmTextFmt(AnmManager *manager, AnmVm *vm, u32 textColor, u3
 
 void AnmManager::DrawStringFormat(AnmVm *vm, u32 textColor, u32 outlineType, const char *text, ...)
 {
+    Lang::RestoreSprite(vm); // mister: a VM that showed a translation gets its own sprite back
     i32 fontWidth;
     char buf[256];
     i32 x;
@@ -2196,6 +2199,7 @@ void AnmManager::DrawStringFormat(AnmVm *vm, u32 textColor, u32 outlineType, con
 
 void AnmManager::DrawStringFormat2(AnmVm *vm, u32 textColor, u32 outlineType, const char *text, ...)
 {
+    Lang::RestoreSprite(vm); // mister: a VM that showed a translation gets its own sprite back
     i32 fontWidth;
     char buf[256];
     i32 x;

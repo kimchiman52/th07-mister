@@ -18,7 +18,7 @@ IMGTTF_LIBS ?= -L$(DEPS)/lib -lSDL2_image -lSDL2_ttf -lfreetype
 SRCS := AnmManager AnmVm AsciiManager BombData BulletManager Chain Controller EclManager EffectManager Ending \
   EnemyEclInstr EnemyManager FieldLock FileSystem GameErrorContext GameManager GameWindow Gui ItemManager MainMenu MidiOutput \
   MusicRoom Player ReplayManager ResultScreen Rng ScreenEffect SoundPlayer Stage Supervisor Tate TextHelper main \
-  graphics/Gl1 pbg4/Lzss pbg4/Pbg4Archive pbg4/Pbg4File utils
+  graphics/Gl1 Lang lang/LangPack lang/MsgPatch lang/TextLayout pbg4/Lzss pbg4/Pbg4Archive pbg4/Pbg4File utils
 DEFS := -DNDEBUG
 LIBS :=
 ifeq ($(GLES),1)

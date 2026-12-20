@@ -11,6 +11,8 @@ mister/licences
 mister/deps-arm.sh
 mister/build-arm.sh
 mister/Makefile
+# the language packs' converter (mkzip.sh runs it on thpatch's files)
+mister/lang
 # MiSTer_TH07 (AGPL 3.0): mister/agpl/build-main.sh, the Main_MiSTer commit it builds on and the change to it
 mister/agpl/LICENSE
 mister/agpl/NOTICE.md
@@ -93,6 +95,9 @@ src/graphics/Gl1.cpp
 src/graphics/Gl1.hpp
 src/graphics/ZunGraphics.hpp
 src/inttypes.hpp
+src/Lang.cpp
+src/Lang.hpp
+src/lang
 src/main.cpp
 src/miniaudio.h
 src/pbg4/Lzss.cpp

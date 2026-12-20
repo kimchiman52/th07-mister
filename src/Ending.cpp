@@ -1,3 +1,4 @@
+#include "Lang.hpp"
 #include "Ending.hpp"
 
 #include "AnmIdx.hpp"
@@ -155,7 +156,7 @@ ZunResult Ending::ParseEndFile()
     i32 anmScriptIdx;
     i32 i;
     i32 index;
-    char buf[68];
+    char buf[512]; // mister: 68 in the game; a translated line is longer
 
     index = 0;
     memset(buf, 0, sizeof(buf));
@@ -349,8 +350,13 @@ ZunResult Ending::ParseEndFile()
         case '\r':
             if (index != 0)
             {
-                AnmManager::DrawVmTextFmt(g_AnmManager, &this->sprites[this->timesFileParsed],
-                                          this->textColor.color, 0xffffffff, buf);
+                if (!Lang::EndingTranslated() ||
+                    !Lang::DrawText(&this->sprites[this->timesFileParsed], Lang::KIND_ENDING, Lang::EndingLang(),
+                                    this->textColor.color, 0xffffffff, buf))
+                {
+                    AnmManager::DrawVmTextFmt(g_AnmManager, &this->sprites[this->timesFileParsed],
+                                              this->textColor.color, 0xffffffff, buf);
+                }
                 this->sprites[this->timesFileParsed].SetInterrupt(1);
             }
             while (*this->endFileDataPtr == '\n' || *this->endFileDataPtr == '\0' ||
@@ -396,6 +402,8 @@ ZunResult Ending::LoadEnding(const char *endFilePath)
 
     endFileDat = this->endFileData;
     this->endFileData = (char *)FileSystem::OpenFile(endFilePath, 0);
+    // mister: the translation of the language the ending started in (Lang), its lines drawn ahead
+    this->endFileData = (char *)Lang::LoadEnding(endFilePath, (u8 *)this->endFileData);
     if (!this->endFileData)
     {
         g_GameErrorContext.Log(
@@ -416,6 +424,7 @@ ZunResult Ending::LoadEnding(const char *endFilePath)
 
 ZunResult Ending::AddedCallback(Ending *arg)
 {
+    Lang::BeginEnding(); // mister: the ending in the language set as it starts
     i32 i;
     u32 shotType;
     const char *endingPath;

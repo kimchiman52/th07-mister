@@ -1,3 +1,4 @@
+#include "Lang.hpp"
 #include "Gui.hpp"
 #include "Tate.hpp"
 
@@ -326,8 +327,16 @@ void Gui::ShowBombNamePortrait(i32 sprite, const char *name)
                                   ANM_SPRITE_FACE_SPELLCARD_DECOR);
     g_AnmManager->SetAnmIdxAndExecuteScript(&this->impl->bombSpellcardName,
                                             ANM_SCRIPT_TEXT_SPELLCARD_NAME);
-    AnmManager::DrawVmTextFmt(g_AnmManager, &this->impl->bombSpellcardName, 0xf0f0ff, 0, name);
-    this->bombNameBarLength = (f32)(u32)(strlen(name) * 15) / 2.0f + 16.0f;
+    // mister: the bomb's name in the Language setting's language (Lang: the program's strings by table)
+    if (Lang::DrawString(&this->impl->bombSpellcardName, Lang::KIND_BOMB, 0xf0f0ff, 0, name))
+    {
+        this->bombNameBarLength = Lang::LastWidth() + 16.0f;
+    }
+    else
+    {
+        AnmManager::DrawVmTextFmt(g_AnmManager, &this->impl->bombSpellcardName, 0xf0f0ff, 0, name);
+        this->bombNameBarLength = (f32)(u32)(strlen(name) * 15) / 2.0f + 16.0f;
+    }
     this->impl->bombSpellcardNameBg.SetInterrupt(1);
     g_SoundPlayer.PlaySoundByIdx(SOUND_BOMB, 0);
     g_Supervisor.renderSkipFrames = 2;
@@ -368,8 +377,17 @@ void Gui::ShowSpellcard(i32 spellcardSprite, const char *spellcardName)
                                   ANM_SPRITE_FACE_SPELLCARD_DECOR);
     g_AnmManager->SetAnmIdxAndExecuteScript(&this->impl->enemySpellcardName,
                                             ANM_SCRIPT_TEXT_ENEMY_SPELLCARD_NAME);
-    g_AnmManager->DrawStringFormat(&this->impl->enemySpellcardName, 0xfff0f0, 0, spellcardName);
-    this->spellcardBarLength = (f32)(u32)(strlen(spellcardName) * 15) / 2.0f + 16.0f;
+    // mister: the card's name translated by its number (EclManager notes it), the game's name otherwise
+    if (Lang::DrawText(&this->impl->enemySpellcardName, Lang::KIND_SPELL, Lang::Current(), 0xfff0f0, 0,
+                       Lang::Spell(Lang::Current(), Lang::NotedSpell())))
+    {
+        this->spellcardBarLength = Lang::LastWidth() + 16.0f;
+    }
+    else
+    {
+        g_AnmManager->DrawStringFormat(&this->impl->enemySpellcardName, 0xfff0f0, 0, spellcardName);
+        this->spellcardBarLength = (f32)(u32)(strlen(spellcardName) * 15) / 2.0f + 16.0f;
+    }
     this->impl->enemySpellcardNameBg.SetInterrupt(1);
     this->impl->spellcardBonusIndicator.SetInterrupt(1);
     g_SoundPlayer.PlaySoundByIdx(SOUND_BOMB, 0);
@@ -735,7 +753,14 @@ ZunResult Gui::LoadMsg(const char *filename)
 
     this->impl->msg.currentMsgIdx = -1;
     this->impl->msg.curInstr = NULL;
-    PrerenderMsgText(this->impl->msg.msgFile, g_LastFileSize);
+    // mister: the Language setting's translation put in (and its lines drawn ahead by Lang), else the game's lines
+    //   drawn ahead
+    this->impl->msg.msgFile =
+        (MsgRawHeader *)Lang::LoadMsg(filename, (u8 *)this->impl->msg.msgFile, kMsgTextColorsA, kMsgTextColorsB);
+    if (!Lang::MsgTranslated())
+    {
+        PrerenderMsgText(this->impl->msg.msgFile, g_LastFileSize);
+    }
 
     return ZUN_SUCCESS;
 }
@@ -895,10 +920,17 @@ ZunResult GuiImpl::RunMsg()
             this->msg.dialogueLines[args->dialogue.textLine].fontHeight = (u8)this->msg.fontSize;
             this->msg.dialogueLines[args->dialogue.textLine].fontWidth =
                 this->msg.dialogueLines[args->dialogue.textLine].fontHeight;
-            AnmManager::DrawVmTextFmt(
-                g_AnmManager, &this->msg.dialogueLines[args->dialogue.textLine],
-                this->msg.textColorsA[args->dialogue.textColor],
-                this->msg.textColorsB[args->dialogue.textColor], args->dialogue.text);
+            // mister: a translated stage's lines drawn by Lang (wider, its fonts)
+            if (!Lang::MsgTranslated() ||
+                !Lang::DrawText(&this->msg.dialogueLines[args->dialogue.textLine], Lang::KIND_DIALOGUE,
+                                Lang::MsgLang(), this->msg.textColorsA[args->dialogue.textColor],
+                                this->msg.textColorsB[args->dialogue.textColor], args->dialogue.text))
+            {
+                AnmManager::DrawVmTextFmt(
+                    g_AnmManager, &this->msg.dialogueLines[args->dialogue.textLine],
+                    this->msg.textColorsA[args->dialogue.textColor],
+                    this->msg.textColorsB[args->dialogue.textColor], args->dialogue.text);
+            }
             this->msg.framesElapsedDuringPause = 0;
             break;
         case MSG_PAUSE:
@@ -958,10 +990,16 @@ ZunResult GuiImpl::RunMsg()
             g_AnmManager->SetAnmIdxAndExecuteScript(&this->msg.introLines[args->dialogue.textLine],
                                                     args->dialogue.textLine +
                                                         ANM_SCRIPT_TEXT_INTRO);
-            g_AnmManager->DrawStringFormat(this->msg.introLines + args->dialogue.textLine,
-                                           this->msg.textColorsA[args->dialogue.textColor],
-                                           this->msg.textColorsB[args->dialogue.textColor],
-                                           args->dialogue.text);
+            if (!Lang::MsgTranslated() ||
+                !Lang::DrawText(this->msg.introLines + args->dialogue.textLine, Lang::KIND_INTRO, Lang::MsgLang(),
+                                this->msg.textColorsA[args->dialogue.textColor],
+                                this->msg.textColorsB[args->dialogue.textColor], args->dialogue.text))
+            {
+                g_AnmManager->DrawStringFormat(this->msg.introLines + args->dialogue.textLine,
+                                               this->msg.textColorsA[args->dialogue.textColor],
+                                               this->msg.textColorsB[args->dialogue.textColor],
+                                               args->dialogue.text);
+            }
             this->msg.framesElapsedDuringPause = 0;
             break;
         case MSG_STAGERESULTS:
@@ -1102,13 +1140,15 @@ ZunResult GuiImpl::DrawDialogue()
     }
 
     VertexDiffuseXyzrhw dialogueBg[4];
-    dialogueBg[0].pos = ZunVec3(g_GameManager.arcadeRegionTopLeftPos.x + 16.0f, 384.0f, 0.0f);
+    // mister: a translation's box 4 px from the playfield's sides (its lines are wider), the game's 16 px
+    const f32 boxInset = Lang::MsgTranslated() ? 4.0f : 16.0f;
+    dialogueBg[0].pos = ZunVec3(g_GameManager.arcadeRegionTopLeftPos.x + boxInset, 384.0f, 0.0f);
     dialogueBg[1].pos =
-        ZunVec3(g_GameManager.arcadeRegionTopLeftPos.x + 384.0f - 16.0f, 384.0f, 0.0f);
+        ZunVec3(g_GameManager.arcadeRegionTopLeftPos.x + 384.0f - boxInset, 384.0f, 0.0f);
     dialogueBg[2].pos =
-        ZunVec3(g_GameManager.arcadeRegionTopLeftPos.x + 16.0f, 384.0f + height, 0.0f);
+        ZunVec3(g_GameManager.arcadeRegionTopLeftPos.x + boxInset, 384.0f + height, 0.0f);
     dialogueBg[3].pos =
-        ZunVec3(g_GameManager.arcadeRegionTopLeftPos.x + 384.0f - 16.0f, 384.0f + height, 0.0f);
+        ZunVec3(g_GameManager.arcadeRegionTopLeftPos.x + 384.0f - boxInset, 384.0f + height, 0.0f);
     dialogueBg[0].diffuse.color = dialogueBg[1].diffuse.color = 0xd0000000;
     dialogueBg[2].diffuse.color = dialogueBg[3].diffuse.color = 0x90000000;
     dialogueBg[0].w = dialogueBg[1].w = dialogueBg[2].w = dialogueBg[3].w = 1.0f;

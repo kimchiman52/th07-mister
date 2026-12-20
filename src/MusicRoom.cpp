@@ -1,3 +1,5 @@
+#include "Lang.hpp"
+#include "lang/LangPack.hpp"
 #include "MusicRoom.hpp"
 #include "TextHelper.hpp"
 #include <cstring>
@@ -112,7 +114,18 @@ i32 MusicRoom::ProcessInput()
         {
             memset(descBuf, 0, sizeof(descBuf));
             memcpy(descBuf, this->trackDescriptors[this->selectedIdx].description[i], 64);
-            if (descBuf[0] != '\0')
+            // mister: the comment of the language the room was opened in (Lang)
+            const std::vector<std::string> cmt = Lang::MusicComment(Lang::MusicLang(), this->selectedIdx + 1);
+            if (!cmt.empty())
+            {
+                this->descriptionSprites[i].active = (size_t)i < cmt.size() && !cmt[i].empty();
+                if (this->descriptionSprites[i].active)
+                {
+                    Lang::DrawText(this->descriptionSprites + i, Lang::KIND_MUSIC_COMMENT, Lang::MusicLang(), 0xffe0c0,
+                                   0x300000, cmt[i].c_str());
+                }
+            }
+            else if (descBuf[0] != '\0')
             {
                 this->descriptionSprites[i].active = 1;
                 AnmManager::DrawVmTextFmt(g_AnmManager, this->descriptionSprites + i, 0xffe0c0,
@@ -315,6 +328,7 @@ ZunResult MusicRoom::AddedCallback(MusicRoom *arg)
     char *firstChar;
     char *curChar;
     i32 offset;
+    Lang::BeginMusicRoom(); // mister: the room's text in the language set as it opens
     if (g_AnmManager->LoadSurface(0, "data/result/music.jpg") != ZUN_SUCCESS)
     {
         return ZUN_ERROR;
@@ -339,8 +353,15 @@ ZunResult MusicRoom::AddedCallback(MusicRoom *arg)
     {
         g_AnmManager->SetAnmIdxAndExecuteScript(&arg->titleSprites[offset],
                                                 offset + ANM_SCRIPT_MUSIC_TITLE);
-        AnmManager::DrawVmTextFmt(g_AnmManager, arg->titleSprites + offset, 0xc0e0ff, 0x302080,
-                                  arg->trackDescriptors[offset].title);
+        // mister: the title in the Language setting's language as the room opens (Lang), else the game's
+        if (!Lang::DrawText(arg->titleSprites + offset, Lang::KIND_MUSIC_TITLE, Lang::MusicLang(), 0xc0e0ff,
+                            0x302080,
+                            Lang::Pack(Lang::MusicLang()) != NULL ? Lang::Pack(Lang::MusicLang())->Theme(offset + 1)
+                                                                   : NULL))
+        {
+            AnmManager::DrawVmTextFmt(g_AnmManager, arg->titleSprites + offset, 0xc0e0ff, 0x302080,
+                                      arg->trackDescriptors[offset].title);
+        }
         arg->titleSprites[offset].pos.x = 93.0f;
         arg->titleSprites[offset].pos.y = (f32)((offset + 1) * 18) + 104.0f - 20.0f;
         arg->titleSprites[offset].pos.z = 0.0f;
@@ -352,7 +373,17 @@ ZunResult MusicRoom::AddedCallback(MusicRoom *arg)
                                                 offset + ANM_SCRIPT_TEXT_MUSIC_DESC);
         memset(lineCharBuffer, 0, sizeof(lineCharBuffer));
         memcpy(lineCharBuffer, arg->trackDescriptors[arg->selectedIdx].description[offset], 64);
-        if (*lineCharBuffer != '\0')
+        const std::vector<std::string> cmt = Lang::MusicComment(Lang::MusicLang(), arg->selectedIdx + 1);
+        if (!cmt.empty())
+        {
+            arg->descriptionSprites[offset].active = (size_t)offset < cmt.size() && !cmt[offset].empty();
+            if (arg->descriptionSprites[offset].active)
+            {
+                Lang::DrawText(arg->descriptionSprites + offset, Lang::KIND_MUSIC_COMMENT, Lang::MusicLang(),
+                               0xffe0c0, 0x300000, cmt[offset].c_str());
+            }
+        }
+        else if (*lineCharBuffer != '\0')
         {
             arg->descriptionSprites[offset].active = 1;
             AnmManager::DrawVmTextFmt(g_AnmManager, arg->descriptionSprites + offset, 0xffe0c0,
@@ -435,6 +466,7 @@ void MusicRoom::PrerenderAhead()
         }
     }
     delete[] descriptors;
+    Lang::MusicAhead(); // the translations' titles and comments (Lang)
     // and its background picture and its anm file made ahead (AnmManager::PreloadSurface, PreloadAnm)
     AnmManager::PreloadSurface("data/result/music.jpg");
     AnmManager::PreloadAnm("data/music00.anm");

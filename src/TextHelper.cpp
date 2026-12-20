@@ -430,7 +430,8 @@ static SDL_Surface *RenderTextSurface(TTF_Font *font, const char *string)
 //   uploads them.
 struct ComposeBuffers
 {
-    std::vector<u32> buffer = std::vector<u32>(1024 * 64); // all 0 between strings
+    i32 stride = 1024; // the buffer's width (the translations' own: wider)
+    std::vector<u32> buffer = std::vector<u32>((size_t)stride * 64); // all 0 between strings
     std::vector<u32> out;
 };
 static const u32 *ComposeFast(ComposeBuffers &cb, SDL_Surface *textSurf, i32 xPos, i32 baselineShift, i32 spriteWidth,
@@ -896,7 +897,7 @@ static const u32 *ComposeFast(ComposeBuffers &cb, SDL_Surface *textSurf, i32 xPo
                               i32 spriteHeight, i32 fontHeight, i32 fontWidth, u32 textColor, u32 outlineType)
 {
     const i32 dWidth = spriteWidth * 2, dHeight = fontHeight * 2 + 6;
-    if (dWidth > 1024 || dHeight > 64 || fontWidth != fontHeight || fontWidth > spriteHeight)
+    if (dWidth > cb.stride || dHeight > 64 || fontWidth != fontHeight || fontWidth > spriteHeight)
     {
         return NULL;
     }
@@ -908,7 +909,7 @@ static const u32 *ComposeFast(ComposeBuffers &cb, SDL_Surface *textSurf, i32 xPo
     std::vector<u32> &s_Out = cb.out;
     s_Out.resize((size_t)spriteWidth * fontWidth);
     SDL_Surface *view =
-        SDL_CreateRGBSurfaceWithFormatFrom(s_Buffer.data(), dWidth, dHeight, 32, 1024 * 4, SDL_PIXELFORMAT_RGBA32);
+        SDL_CreateRGBSurfaceWithFormatFrom(s_Buffer.data(), dWidth, dHeight, 32, cb.stride * 4, SDL_PIXELFORMAT_RGBA32);
     if (view == NULL)
     {
         return NULL;
@@ -961,12 +962,12 @@ static const u32 *ComposeFast(ComposeBuffers &cb, SDL_Surface *textSurf, i32 xPo
     }
     else
     {
-        Halve((const u8 *)s_Buffer.data(), 1024 * 4, (u8 *)s_Out.data(), spriteWidth * 4, spriteWidth, fontWidth,
+        Halve((const u8 *)s_Buffer.data(), cb.stride * 4, (u8 *)s_Out.data(), spriteWidth * 4, spriteWidth, fontWidth,
               variant);
     }
     for (i32 y = y0; y < y1; y++)
     {
-        std::memset(&s_Buffer[(size_t)y * 1024 + x0], 0, (size_t)(x1 - x0) * 4);
+        std::memset(&s_Buffer[(size_t)y * cb.stride + x0], 0, (size_t)(x1 - x0) * 4);
     }
     SDL_FreeSurface(view);
     return s_Out.data();
@@ -1106,6 +1107,26 @@ void TextHelper::RenderTextToTextureBold(i32 xPos, i32 yPos, i32 spriteWidth, i3
                      (s_ProfMark[4] - s_ProfMark[3]) * f, (s_ProfMark[4] - s_ProfMark[0]) * f, spriteWidth * 2,
                      fontHeight * 2 + 6, ahead, xPos, yPos, spriteHeight, fontWidth, textColor, outlineType);
     }
+}
+
+bool TextHelper::ComposeWhite(SDL_Surface *white, i32 xPos, i32 baselineShift, i32 spriteWidth, i32 fontHeight,
+                              i32 fontWidth, u32 textColor, u32 outlineType, std::vector<u32> &out)
+{
+    // a buffer of its own, wide enough for a 640 px sprite (the screen's width)
+    static thread_local ComposeBuffers s_Buffers = [] {
+        ComposeBuffers b;
+        b.stride = 1280;
+        b.buffer.assign((size_t)b.stride * 64, 0);
+        return b;
+    }();
+    const u32 *px = ComposeFast(s_Buffers, white, xPos, baselineShift, spriteWidth, 256, fontHeight, fontWidth, textColor,
+                                outlineType);
+    if (px == NULL)
+    {
+        return false;
+    }
+    out.assign(px, px + (size_t)spriteWidth * fontWidth);
+    return true;
 }
 
 i32 TextHelper::GetLogicalStringWidth(const char *str)
