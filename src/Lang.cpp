@@ -933,6 +933,11 @@ void Poll()
     if (now != last)
     {
         last = now;
+        // the game thread's fonts opened now, at the switch, not at the first draw (as lang06)
+        if (now != JA)
+        {
+            s_MainFonts.Open();
+        }
         if (s_StageAhead)
         {
             QueueStage(now);
