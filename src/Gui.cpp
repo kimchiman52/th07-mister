@@ -410,6 +410,8 @@ ZunResult Gui::ActualAddedCallback()
         {
             return ZUN_ERROR;
         }
+        // mister: ascii.anm (loaded once at start) in the Language setting's pictures
+        g_AnmManager->RefreshLangPictures(ANM_FILE_ASCII);
         ClearActiveSprites();
         switch (g_GameManager.character)
         {

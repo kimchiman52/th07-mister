@@ -58,6 +58,12 @@ Id Current();
 const LangPack *Pack(Id lang);
 const char *Name(Id lang);
 
+// Pictures: the language's replacement for the game's picture [path] ("lang/<code>/<name>", a file on the card, not in
+// the DAT), or null (Japanese, or none): taken when a screen loads its pictures. The language is the one chosen as soon
+// as its pack is read (pictures need no font). PictureLang: that language.
+Id PictureLang();
+const char *PictureFor(const char *path, Id lang);
+
 // The translation of one of the program's own Japanese strings (bomb names, menu lines, result screen names) in
 // [lang], or null.
 const char *Str(Id lang, const char *japanese);
