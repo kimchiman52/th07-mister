@@ -4,7 +4,6 @@
 # built programs, libraries and the font (its header says where each comes from).
 # Not here: games/th07/launcher.txt, which Scripts/kimch_ports_setup.sh writes before it sets MiSTer_TH07 up.
 # @VERSION@ and @COMMIT@ in the texts become mister/VERSION and the tree's commit.
-644|README-th07.txt|mister/README-mister.txt
 644|games/th07/README.txt|mister/README-mister.txt
 644|games/th07/RELEASE_NOTES.md|mister/RELEASE_NOTES.md
 755|games/th07/th07|@th07

@@ -6,10 +6,9 @@ its own for Pinedra, built for the MiSTer's ARM.
 
 ## What works
 
-- Two ways to install: the zip with Scripts > kimch_ports_setup, or the package th07-mister-@VERSION@.tar.gz that
-  Pinedra Collection installs with its own setup (Scripts/th07_setup.sh, MiSTer_TH07 at the card's top). Either way
-  kimch_ports_setup writes the [TH07] section into the ini MiSTer uses, and into MiSTer.ini as well when that is
-  another file.
+- The package th07-mister-@VERSION@.tar.gz, installed by Pinedra Collection or by hand with its setup
+  (Scripts/th07_setup.sh; MiSTer_TH07 at the card's top). The setup writes the [TH07] section into the ini MiSTer
+  uses, and into MiSTer.ini as well when that is another file.
 - The game from your own v1.00b files: its renderer draws all eight stages (1 to 6, Extra, Phantasm) as the
   upstream port's does; stage 6, Extra and Phantasm played and measured on the MiSTer.
 - 60 fps nearly all the time in the heaviest play measured (stage 6 Lunatic, Extra, Phantasm; full power, shot held,
@@ -35,5 +34,6 @@ its own for Pinedra, built for the MiSTer's ARM.
 
 ## Install
 
-See README.txt (the same text as README-th07.txt at the zip's top): unzip onto the SD card, copy your th07.dat and
-thbgm.dat into games/th07, run Scripts > kimch_ports_setup once, play from _Other > Touhou 7 (Pinedra).
+See README.txt in games/th07: Pinedra Collection installs the package, or copy th07-mister-@VERSION@.tar.gz
+and th07_setup.sh into Scripts on the SD card and run Scripts > th07_setup; then copy your game files into
+games/th07 and play from _Other > Touhou 7 (Pinedra).

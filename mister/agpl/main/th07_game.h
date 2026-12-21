@@ -1,6 +1,6 @@
 // th07_game.h: what MiSTer_TH07 (th07_main.cpp) does for the game, apart from Main_MiSTer so a test can run it on the
-// PC (mister/agpl/tests/main_test.cpp). Taken from the MBAACC port's MiSTer_MBAACC (port/mister/agpl/main/
-// mbaacc_game.h) with th07's names:
+// PC (mister/agpl/tests/main_test.cpp).
+// Its parts:
 //   cfg_set / cfg_get   one setting written into th07-mister.cfg's text (the rest kept byte for byte) / read from it
 //   game_end            the game's processes (the program th07 beside this main program) ended at once, before
 //                       another core is loaded: SIGUSR2, on which the game ends with 75 (src/main.cpp EndNow), the

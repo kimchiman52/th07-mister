@@ -161,7 +161,7 @@ void TextHelper::InvertAlphaPixels(i32 x, i32 y, i32 spriteWidth, i32 fontHeight
     i32 pitch = this->buffer->pitch;
     // mister: n / doubleArea by a reciprocal (the MiSTer's Cortex-A9 has no divide instruction; two divisions a pixel
     //   were a call each): the estimate is the quotient or one under it, and the step after makes it exact
-    //   (checked against the CPU's division over 10 million cases: scratch/lane-th07Play/divtest)
+    //   (checked against the CPU's division over 10 million cases)
     const u32 divisor = (u32)doubleArea;
     const u64 reciprocal = ((u64)1 << 32) / divisor;
     auto byArea = [divisor, reciprocal](u32 n) -> i32 {

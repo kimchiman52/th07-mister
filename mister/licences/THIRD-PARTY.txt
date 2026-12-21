@@ -2,13 +2,13 @@ Touhou 7 for MiSTer @VERSION@: licences, credits and sources
 ==========================================================
 
 Everything below is in games/th07/; the licence texts named are in this folder (games/th07/licenses/).
-No file of the game Touhou Youyoumu ~ Perfect Cherry Blossom is in the zip: the game reads the player's own copy of
-v1.00b. Touhou Project is (c) Team Shanghai Alice; this port is not made or endorsed by them.
+None of the game's data files are in the package (Touhou Youyoumu ~ Perfect Cherry Blossom): the game reads
+the player's own copy of v1.00b. Touhou Project is (c) Team Shanghai Alice; this port is not made or endorsed by them.
 
 th07 (the game program)
   The portable branch of the Touhou 7 decompilation (https://github.com/some100/th07), CC0 1.0 (CC0-1.0.txt), with
   this port's MiSTer changes (also CC0 1.0).
-  Its source: th07-mister-@VERSION@-source.zip, published beside this zip (the port's repository, branch mister,
+  Its source: th07-mister-@VERSION@-source.zip, published with this package (the port's repository, branch mister,
   commit @COMMIT@; built by mister/build-arm.sh after mister/deps-arm.sh).
   It contains:
     miniaudio 0.11.25 by David Reid (https://github.com/mackron/miniaudio), public domain or MIT No Attribution, at

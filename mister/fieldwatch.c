@@ -1,5 +1,4 @@
-/* fieldwatch.c (from the MBAACC port, mbaacc-decomp port/tools/fieldwatch.c, 638149b1d; Pinedra's driver/tools/framepace.c
- * cut down for a whole game run): what the screen really took.
+/* fieldwatch.c (Pinedra's driver/tools/framepace.c cut down for a whole game run): what the screen really took.
  * Build: mister/build-arm.sh's image, arm-linux-gnueabihf-gcc -O2 -mcpu=cortex-a9 -o fieldwatch mister/fieldwatch.c.
  * Run beside the game on CPU1 (taskset 2); mister/fieldstats.py reads its output with the game's TH07_FRAMELOG.
  * Polls the Pinedra core's control block from /dev/mem:

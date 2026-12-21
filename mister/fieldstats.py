@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""mister/fieldstats.py FIELDS LOG [FROM_FRAME [TO_FRAME]]: frame pacing as the CRT showed it (the MBAACC port's
-runstats.py SCREEN count, cut down). FIELDS is mister/fieldwatch.c's record of every field of the screen the core's
+"""mister/fieldstats.py FIELDS LOG [FROM_FRAME [TO_FRAME]]: frame pacing as the CRT showed it.
+FIELDS is mister/fieldwatch.c's record of every field of the screen the core's
 "VSync follows" names (R lines: the framebuffer each field took, Pinedra control block 0x2008), LOG the game's stderr
 with TH07_FRAMELOG=1 (its present times give the window: fields from FROM_FRAME's present to TO_FRAME's; SDL's
 clock there, a few ms apart from fieldwatch's, which moves the window's ends only). Between two fields the framebuffer
