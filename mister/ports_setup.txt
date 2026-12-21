@@ -1,10 +1,10 @@
 # ports_setup.txt: what Scripts/kimch_ports_setup.sh (MiSTer menu: Scripts > kimch_ports_setup, the same file in each of
-# kimchiman52's port zips) sets up for this game folder. Read by it (bash); see its header for the names.
+# kimchiman52's port packages) sets up for this game folder. Read by it (bash); see its header for the names.
 FORMAT=1
 NAME="Touhou 7"
 KIND=pinedra
 SETS=(TH07)
-# the main program: beside the game (the zip's install), else at the card's top (Pinedra Collection's package)
+# the main program: beside the game (an install before put it there), else at the card's top (where the package puts it)
 MAIN=MiSTer_TH07
 [ -f "$HERE/$MAIN" ] || [ ! -f "$HERE/../../MiSTer_TH07" ] || MAIN=../../MiSTer_TH07
 PROG=th07-mister.sh
