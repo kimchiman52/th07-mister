@@ -36,4 +36,4 @@ its own for Pinedra, built for the MiSTer's ARM.
 ## Install
 
 See README.txt (the same text as README-th07.txt at the zip's top): unzip onto the SD card, copy your th07.dat and
-thbgm.dat into games/th07, run Scripts > kimch_ports_setup once, play from _Ports > Touhou 7.
+thbgm.dat into games/th07, run Scripts > kimch_ports_setup once, play from _Other > Touhou 7 (Pinedra).

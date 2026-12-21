@@ -28,7 +28,7 @@
 755|games/th07/launcher.sh|mister/launcher.sh
 755|games/th07/th07-mister.sh|mister/th07-mister.sh
 644|games/th07/ports_setup.txt|mister/ports_setup.txt
-644|_Ports/Touhou 7.mgl|mister/sd/_Ports/Touhou 7.mgl
+644|_Other/Touhou 7 (Pinedra).mgl|mister/sd/_Other/Touhou 7 (Pinedra).mgl
 755|Scripts/kimch_ports_setup.sh|mister/sd/Scripts/kimch_ports_setup.sh
 # licences and notices (THIRD-PARTY.txt names each), and MiSTer_TH07's source (the AGPL's)
 644|games/th07/licenses|mister/licences

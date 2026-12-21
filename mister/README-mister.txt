@@ -14,7 +14,7 @@ version 1.00b. No game files are included.
 3. ONCE: in the MiSTer menu, open Scripts and pick kimch_ports_setup. It checks your game
    files and adds the game to the menu.
 
-4. PLAY: pick _Ports > Touhou 7.
+4. PLAY: pick _Other > Touhou 7 (Pinedra).
 
 UPDATING: unzip the newer zip over it (your game files, settings, scores and replays stay), then
 pick Scripts > kimch_ports_setup once more. If you switch MiSTer to another ini, pick
